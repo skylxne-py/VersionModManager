@@ -204,6 +204,53 @@ def start(minecraft_dir: Path, instance: Instance, account: Account, apply_mods,
     return RunningGame(process, Path(minecraft_dir), started)
 
 
+def _program_paths() -> list[str]:
+    if sys.platform == "win32":
+        import ctypes
+        from ctypes import wintypes
+
+        kernel32 = ctypes.WinDLL("kernel32")
+        kernel32.OpenProcess.restype = wintypes.HANDLE
+        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+        kernel32.QueryFullProcessImageNameW.argtypes = [
+            wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)]
+        pids = (wintypes.DWORD * 8192)()
+        used = wintypes.DWORD()
+        ctypes.WinDLL("psapi").EnumProcesses(pids, ctypes.sizeof(pids), ctypes.byref(used))
+        found = []
+        for pid in pids[:used.value // ctypes.sizeof(wintypes.DWORD)]:
+            handle = kernel32.OpenProcess(0x1000, False, pid)
+            if not handle:
+                continue
+            buffer = ctypes.create_unicode_buffer(1024)
+            length = wintypes.DWORD(len(buffer))
+            if kernel32.QueryFullProcessImageNameW(handle, 0, buffer, ctypes.byref(length)):
+                found.append(buffer.value)
+            kernel32.CloseHandle(handle)
+        return found
+    if sys.platform == "darwin":
+        listing = subprocess.run(["ps", "-axo", "comm="], capture_output=True, text=True)
+        return listing.stdout.splitlines()
+    found = []
+    for link in Path("/proc").glob("[0-9]*/exe"):
+        try:
+            found.append(os.readlink(link))
+        except OSError:
+            continue
+    return found
+
+
+def game_is_running(minecraft_dir: Path, java_path: str = "") -> bool:
+    # goes by program path only, the command line would contain the login token
+    roots = [*mojang.launcher_runtimes(minecraft_dir), paths.runtime_dir()]
+    prefixes = tuple(os.path.normcase(str(root)) + os.sep for root in roots)
+    custom = os.path.normcase(java_path) if java_path else None
+    for program in map(os.path.normcase, _program_paths()):
+        if program == custom or program.startswith(prefixes):
+            return True
+    return False
+
+
 def launcher_is_running() -> bool:
     if sys.platform != "win32":
         return False

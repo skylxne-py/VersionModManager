@@ -194,6 +194,19 @@ class HandOffTests(CommandTests):
             self.hand_off(True)
 
 
+class RunningTests(TempCase):
+    def test_only_minecraft_java_counts(self):
+        java = str(self.mc / "runtime" / "java-runtime-delta" / "bin" / "javaw.exe")
+        custom = str(self.root / "jdk" / "javaw.exe")
+        for programs, expected in (([], False), ([custom], False), (["other", java.upper()], True)):
+            if expected and mojang.sys.platform != "win32":
+                programs = [java]
+            with mock.patch.object(launcher, "_program_paths", return_value=programs):
+                self.assertEqual(launcher.game_is_running(self.mc), expected)
+        with mock.patch.object(launcher, "_program_paths", return_value=[custom]):
+            self.assertTrue(launcher.game_is_running(self.mc, custom))
+
+
 class InstanceTests(TempCase):
     def test_config_round_trip_and_bad_values(self):
         self.instance.config.memory_mb = 3072

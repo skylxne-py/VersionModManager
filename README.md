@@ -135,7 +135,8 @@ Choose the default in Settings, or use the arrow next to Play. Online play goes
 through the launcher because it no longer stores a sign-in token that other apps
 can read. The launcher only reads profiles when it starts, so close it before
 playing a new or changed version. Always start from this app when switching
-versions, since that's what swaps the mods.
+versions, since that's what swaps the mods. The button shows *Running* while the
+game is open.
 
 ## The four pages
 

@@ -169,11 +169,13 @@ class LibraryPage(QWidget):
         self._filter = ""
         self._busy = False
         self._games: dict[str, launcher.RunningGame] = {}
+        self._game_open = False
         self.setAcceptDrops(True)
 
         self._game_timer = QTimer(self)
-        self._game_timer.setInterval(1000)
+        self._game_timer.setInterval(1500)
         self._game_timer.timeout.connect(self._poll_games)
+        self._game_timer.start()
 
         root = QHBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -435,10 +437,17 @@ class LibraryPage(QWidget):
         for widget in (self.apply_btn, self.update_btn, self.search, self.select_all,
                        self.play_btn, self.play_menu_btn):
             widget.setEnabled(enabled and not self._busy)
-        running = self._folder is not None and self._folder.name in self._games
         if not self._busy:
-            self.play_btn.setText("Stop" if running else "Play")
-            self.play_btn.setIcon(icons.icon("stop" if running else "play", "#0b1020", 16))
+            self._update_play_button()
+
+    def _update_play_button(self) -> None:
+        name = self._folder.name if self._folder is not None else ""
+        ours = name in self._games
+        running = ours or (self._game_open and name == self.ctx.settings.last_played)
+        self.play_btn.setText("Running" if running else "Play")
+        self.play_btn.setEnabled(bool(name) and (ours or not running))
+        self.play_btn.setIcon(icons.icon("stop" if ours else "play", "#0b1020", 16))
+        self.play_btn.setToolTip("Click to force close" if ours else "")
 
     def create_folder(self) -> None:
         dialog = NewFolderDialog(self)
@@ -511,6 +520,10 @@ class LibraryPage(QWidget):
             self.ctx.notify(str(exc), "error")
             return
         renamed.game_version = dialog.game_version
+        if self.ctx.settings.last_played == folder.name:
+            self.ctx.settings.last_played = renamed.name
+        if folder.name in self._games:
+            self._games[renamed.name] = self._games.pop(folder.name)
         self.ctx.select(renamed.name)
         self.ctx.foldersChanged.emit()
 
@@ -696,6 +709,10 @@ class LibraryPage(QWidget):
             return
         settings = self.ctx.settings
         minecraft_dir = settings.minecraft_path
+        if self._check_game_open():
+            self._update_play_button()
+            self.ctx.notify("Minecraft is already running. Close it first.", "error")
+            return
         if not paths.looks_like_minecraft_dir(minecraft_dir):
             self.ctx.notify(f"{minecraft_dir} doesn't look like a Minecraft folder. "
                             "Set it in Settings.", "error")
@@ -733,14 +750,26 @@ class LibraryPage(QWidget):
         tasks.run_task(work, on_done=done, on_error=self._task_failed,
                        on_progress=self._on_progress)
 
+    def _check_game_open(self) -> bool:
+        settings = self.ctx.settings
+        folder = self.ctx.library.get(settings.last_played) if settings.last_played else None
+        java = Instance(folder).config.java_path if folder is not None else ""
+        self._game_open = launcher.game_is_running(settings.minecraft_path, java)
+        return self._game_open
+
+    def _remember_played(self, name: str) -> None:
+        self.ctx.settings.last_played = name
+        self.ctx.settings.save()
+
     def _handed_off(self, name: str) -> None:
+        self._remember_played(name)
         self._set_busy(False)
         self.ctx.notify(f'Opening the Minecraft Launcher. Choose "{name}" in the version list '
                         "and press Play there.", "success")
 
     def _game_started(self, name: str, game) -> None:
         self._games[name] = game
-        self._game_timer.start()
+        self._remember_played(name)
         self._set_busy(False)
         self.ctx.notify(f"Starting {name}. The window can take a moment to appear.", "success")
 
@@ -758,10 +787,9 @@ class LibraryPage(QWidget):
                  if game.exit_code() is not None]
         for name, _ in ended:
             del self._games[name]
-        if not self._games:
-            self._game_timer.stop()
-        if ended:
-            self._set_actions_enabled(self._folder is not None)
+        was_open = self._game_open
+        if (self._check_game_open() != was_open or ended) and not self._busy:
+            self._update_play_button()
         for name, game in ended:
             if game.exit_code() != 0 and not game.stopped:
                 self._show_crash(name, game)

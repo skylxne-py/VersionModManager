@@ -353,15 +353,19 @@ def legacy_launcher_dir() -> Path:
     return Path(program_files) / "Minecraft Launcher"
 
 
-def find_java(minecraft_dir: Path, component: str) -> Path | None:
-    own = paths.runtime_dir() / component
-    if (own / ".complete").is_file() and _java_binary(own).is_file():
-        return _java_binary(own)
+def launcher_runtimes(minecraft_dir: Path) -> list[Path]:
     roots = [Path(minecraft_dir) / "runtime"]
     if sys.platform == "win32":
         roots.append(store_launcher_data() / "LocalCache" / "Local" / "runtime")
         roots.append(legacy_launcher_dir() / "runtime")
-    for root in roots:
+    return roots
+
+
+def find_java(minecraft_dir: Path, component: str) -> Path | None:
+    own = paths.runtime_dir() / component
+    if (own / ".complete").is_file() and _java_binary(own).is_file():
+        return _java_binary(own)
+    for root in launcher_runtimes(minecraft_dir):
         for name in _java_platforms():
             binary = _java_binary(root / component / name / component)
             if binary.is_file():

@@ -20,6 +20,7 @@ class Settings:
     confirm_apply: bool = True
     play_mode: str = "launcher"
     account: str = ""
+    last_played: str = ""
     window_geometry: list[int] = field(default_factory=list)
 
     @property
