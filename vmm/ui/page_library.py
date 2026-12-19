@@ -12,7 +12,7 @@ from ..instances import Instance
 from ..library import ModEntry, ModFolder, apply_folder, plan_apply
 from . import icons, theme, widgets as w
 from .context import AppContext
-from .instance_dialogs import ImportDialog, InstanceDialog
+from .instance_dialogs import InstanceDialog
 
 C = theme.C
 
@@ -259,8 +259,7 @@ class LibraryPage(QWidget):
         title_row.addStretch(1)
 
         self.apply_btn = w.button("Apply to Minecraft", "", "apply",
-                                  "Copy these mods into .minecraft/mods instead of playing "
-                                  "this folder as its own instance")
+                                  "Copy these mods into .minecraft/mods without starting the game")
         self.apply_btn.clicked.connect(self.apply_to_minecraft)
         title_row.addWidget(self.apply_btn)
 
@@ -491,14 +490,10 @@ class LibraryPage(QWidget):
         menu.addAction(icons.icon("copy", C["text_dim"], 15), "Duplicate",
                        lambda: self._duplicate_folder(folder))
         menu.addSeparator()
-        menu.addAction(icons.icon("settings", C["text_dim"], 15), "Instance settings...",
+        menu.addAction(icons.icon("settings", C["text_dim"], 15), "Launch settings...",
                        lambda: self._instance_settings(folder))
         menu.addAction(icons.icon("edit", C["text_dim"], 15), "Set Minecraft version...",
                        lambda: self._set_game_version(folder))
-        menu.addAction(icons.icon("download", C["text_dim"], 15), "Copy from .minecraft...",
-                       lambda: self._import_into(folder))
-        menu.addAction(icons.icon("folder", C["text_dim"], 15), "Open game folder",
-                       lambda: self._open_game_folder(folder))
         menu.addSeparator()
         menu.addAction(icons.icon("trash", C["danger"], 15), "Delete folder",
                        lambda: self._delete_folder(folder))
@@ -520,20 +515,14 @@ class LibraryPage(QWidget):
         self.ctx.foldersChanged.emit()
 
     def _duplicate_folder(self, folder: ModFolder) -> None:
-        if self._busy:
-            self.ctx.notify("Wait for the current task to finish first.", "error")
+        try:
+            copy = instances.duplicate(self.ctx.library, folder, f"{folder.name} copy")
+        except (FileExistsError, OSError) as exc:
+            self.ctx.notify(str(exc), "error")
             return
-
-        def done(copy) -> None:
-            self._set_busy(False)
-            self.ctx.select(copy.name)
-            self.ctx.foldersChanged.emit()
-            self.ctx.notify(f'Duplicated to "{copy.name}".', "success")
-
-        self._set_busy(True)
-        self._on_progress(0, 0, f"Duplicating {folder.name}...")
-        tasks.run_task(instances.duplicate, self.ctx.library, folder, f"{folder.name} copy",
-                       on_done=done, on_error=self._task_failed)
+        self.ctx.select(copy.name)
+        self.ctx.foldersChanged.emit()
+        self.ctx.notify(f'Duplicated to "{copy.name}".', "success")
 
     def _set_game_version(self, folder: ModFolder) -> None:
         dialog = NewFolderDialog(self, folder.name)
@@ -545,19 +534,13 @@ class LibraryPage(QWidget):
             self.ctx.foldersChanged.emit()
 
     def _delete_folder(self, folder: ModFolder) -> None:
-        if folder.name in self._games:
-            self.ctx.notify(f"{folder.name} is running. Close the game first.", "error")
-            return
         _, total = folder.count()
         instance = Instance(folder)
-        worlds = instance.worlds()
-        message = (f"This permanently deletes the folder and its {total} mod file"
-                   f"{'' if total == 1 else 's'}. Your .minecraft folder is untouched.")
-        if worlds:
-            message += (f"\n\nIt also deletes {len(worlds)} world"
-                        f"{'' if len(worlds) == 1 else 's'} saved in this instance:")
         dialog = w.ConfirmDialog(
-            f'Delete "{folder.name}"?', message, details=worlds,
+            f'Delete "{folder.name}"?',
+            f"This permanently deletes the folder and its {total} mod file"
+            f"{'' if total == 1 else 's'}. Your worlds and the mods already copied into "
+            "Minecraft are untouched.",
             confirm_text="Delete folder", tone="danger", parent=self,
         )
         if dialog.exec() != QDialog.DialogCode.Accepted:
@@ -657,38 +640,7 @@ class LibraryPage(QWidget):
         except OSError as exc:
             self.ctx.notify(f"Could not save: {exc}", "error")
             return
-        self.ctx.notify("Instance settings saved.", "success")
-
-    def _open_game_folder(self, folder: ModFolder) -> None:
-        instance = Instance(folder)
-        # opening it would create it and skip the first launch dialog
-        if instance.is_new:
-            self.ctx.notify("This folder hasn't been played yet, so it has no game folder.")
-        else:
-            paths.open_in_file_manager(instance.game_dir)
-
-    def _import_into(self, folder: ModFolder) -> None:
-        if self._busy or folder.name in self._games:
-            self.ctx.notify("Close the game and let the current task finish first.", "error")
-            return
-        instance = Instance(folder)
-        dialog = ImportDialog(instance, False, self)
-        if dialog.exec() != QDialog.DialogCode.Accepted or not dialog.chosen:
-            return
-        self._set_busy(True)
-        self._on_progress(0, 0, "Copying from .minecraft...")
-        tasks.run_task(instances.import_from, self.ctx.settings.minecraft_path,
-                       instance.game_dir, dialog.chosen, on_done=self._import_done,
-                       on_error=self._task_failed, on_progress=self._on_progress)
-
-    def _import_done(self, result) -> None:
-        copied, skipped = result
-        self._set_busy(False)
-        message = f"Copied {copied} file{'' if copied == 1 else 's'} from .minecraft."
-        if skipped:
-            message += (f"\nSkipped {len(skipped)} (already there or in use): "
-                        + ", ".join(skipped[:3]) + ("..." if len(skipped) > 3 else ""))
-        self.ctx.notify(message, "info" if skipped else "success")
+        self.ctx.notify("Launch settings saved.", "success")
 
     def _forget_launcher_profile(self, instance: Instance) -> None:
         try:
@@ -729,20 +681,21 @@ class LibraryPage(QWidget):
             menu.addAction(icons.icon("play", C["text_dim"], 15),
                            "Play offline (single-player only)", lambda: self.play("direct"))
         menu.addSeparator()
-        menu.addAction(icons.icon("settings", C["text_dim"], 15), "Instance settings...",
+        menu.addAction(icons.icon("settings", C["text_dim"], 15), "Launch settings...",
                        lambda: self._instance_settings(folder))
-        menu.addAction(icons.icon("folder", C["text_dim"], 15), "Open game folder",
-                       lambda: self._open_game_folder(folder))
+        menu.addAction(icons.icon("folder", C["text_dim"], 15), "Open .minecraft",
+                       lambda: paths.open_in_file_manager(self.ctx.settings.minecraft_path))
         menu.exec(self.play_menu_btn.mapToGlobal(self.play_menu_btn.rect().bottomLeft()))
 
     def play(self, how: str) -> None:
         folder = self._folder
         if folder is None or self._busy:
             return
-        if folder.name in self._games:
-            self.ctx.notify(f"{folder.name} is already running.", "error")
+        if self._games:
+            self.ctx.notify(f"{next(iter(self._games))} is still running. Close it first.", "error")
             return
-        minecraft_dir = self.ctx.settings.minecraft_path
+        settings = self.ctx.settings
+        minecraft_dir = settings.minecraft_path
         if not paths.looks_like_minecraft_dir(minecraft_dir):
             self.ctx.notify(f"{minecraft_dir} doesn't look like a Minecraft folder. "
                             "Set it in Settings.", "error")
@@ -758,20 +711,21 @@ class LibraryPage(QWidget):
             return
 
         instance = Instance(folder)
-        wanted: list[str] = []
-        if instance.is_new:
-            dialog = ImportDialog(instance, True, self)
-            if dialog.exec() != QDialog.DialogCode.Accepted:
-                return
-            wanted = dialog.chosen
+        vanilla = instance.config.loader == instances.LOADER_VANILLA
+        plan = plan_apply(folder, settings.mods_path, settings.apply_mode)
+        switch = not vanilla and not plan.is_noop
+        if switch and not self._confirm_apply(plan, "Play"):
+            return
+
+        def apply_mods():
+            if switch:
+                apply_folder(folder, settings.mods_path, mode=settings.apply_mode,
+                             backup=settings.backup_before_apply, keep=settings.backups_keep)
 
         def work(progress=None):
-            if wanted:
-                progress(0, 0, "Copying from .minecraft...")
-                instances.import_from(minecraft_dir, instance.game_dir, wanted, progress)
             if how == "launcher":
-                return launcher.hand_off(minecraft_dir, instance, progress)
-            return launcher.start(minecraft_dir, instance, account, progress)
+                return launcher.hand_off(minecraft_dir, instance, apply_mods, progress)
+            return launcher.start(minecraft_dir, instance, account, apply_mods, progress)
 
         self._set_busy(True)
         done = self._handed_off if how == "launcher" else (
@@ -828,6 +782,34 @@ class LibraryPage(QWidget):
         if dialog.exec() == QDialog.DialogCode.Accepted:
             paths.open_in_file_manager(log.parent if log else game.game_dir)
 
+    def _confirm_apply(self, plan, action: str) -> bool:
+        settings = self.ctx.settings
+        if not settings.confirm_apply:
+            return True
+        details = [f"+ {name}" for name in plan.to_copy[:10]]
+        details += [f"- {name}" for name in plan.to_remove[:10]]
+        summary = []
+        if plan.to_copy:
+            summary.append(f"copy {len(plan.to_copy)}")
+        if plan.to_remove:
+            summary.append(f"remove {len(plan.to_remove)}")
+        backup_note = (" A backup of the current mods folder is saved first."
+                       if settings.backup_before_apply else
+                       " Backups are turned off, so removals are permanent.")
+        dialog = w.ConfirmDialog(
+            "Switch mods",
+            f"This will {' and '.join(summary)} file(s) in\n{settings.mods_path}."
+            + backup_note,
+            details=details, confirm_text=action, parent=self,
+        )
+        dialog.add_remember_option("Don't ask again")
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return False
+        if dialog.remembered:
+            settings.confirm_apply = False
+            self.ctx.save_settings()
+        return True
+
     def apply_to_minecraft(self) -> None:
         folder = self._folder
         if folder is None:
@@ -846,29 +828,8 @@ class LibraryPage(QWidget):
             self.ctx.notify("Minecraft already matches this folder.", "success")
             return
 
-        if settings.confirm_apply:
-            details = [f"+ {name}" for name in plan.to_copy[:10]]
-            details += [f"- {name}" for name in plan.to_remove[:10]]
-            summary = []
-            if plan.to_copy:
-                summary.append(f"copy {len(plan.to_copy)}")
-            if plan.to_remove:
-                summary.append(f"remove {len(plan.to_remove)}")
-            backup_note = (" A backup of the current mods folder is saved first."
-                           if settings.backup_before_apply else
-                           " Backups are turned off, so removals are permanent.")
-            dialog = w.ConfirmDialog(
-                "Apply to Minecraft",
-                f"This will {' and '.join(summary)} file(s) in\n{settings.mods_path}."
-                + backup_note,
-                details=details, confirm_text="Apply", parent=self,
-            )
-            dialog.add_remember_option("Don't ask again")
-            if dialog.exec() != QDialog.DialogCode.Accepted:
-                return
-            if dialog.remembered:
-                settings.confirm_apply = False
-                self.ctx.save_settings()
+        if not self._confirm_apply(plan, "Apply"):
+            return
 
         self._set_busy(True, "Applying...")
         tasks.run_task(

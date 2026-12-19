@@ -4,7 +4,7 @@ from PyQt6.QtWidgets import (QComboBox, QDialog, QFileDialog, QHBoxLayout, QLine
                              QVBoxLayout)
 
 from .. import fabric, tasks
-from ..instances import IMPORTS, LOADER_AUTO, LOADER_VANILLA, Instance, split_args
+from ..instances import LOADER_AUTO, LOADER_VANILLA, Instance, split_args
 from . import theme, widgets as w
 
 C = theme.C
@@ -32,9 +32,9 @@ class InstanceDialog(QDialog):
         config = instance.config
         self.setMinimumWidth(520)
         layout = _dialog_layout(
-            self, f"{instance.name} - instance settings",
-            "These apply when you press Play on this folder. It has its own worlds, options "
-            "and configs, separate from .minecraft.")
+            self, f"{instance.name} - launch settings",
+            "These apply when you press Play on this folder. Worlds, resource packs and "
+            "options are shared between all versions, like in the Minecraft Launcher.")
 
         layout.addWidget(w.label("FABRIC LOADER", "SectionTitle"))
         self.loader = QComboBox()
@@ -138,37 +138,3 @@ class InstanceDialog(QDialog):
         config.width = self.width_box.value() if custom else 0
         config.height = self.height_box.value() if custom else 0
         super().accept()
-
-
-class ImportDialog(QDialog):
-    def __init__(self, instance: Instance, first_launch: bool, parent=None):
-        super().__init__(parent)
-        self.setMinimumWidth(460)
-        title = f"First launch of {instance.name}" if first_launch else "Copy from .minecraft"
-        layout = _dialog_layout(
-            self, title,
-            "This instance has its own game folder. Choose what to copy into it from "
-            ".minecraft. Your originals stay where they are, and nothing already in the "
-            "instance is replaced.")
-
-        self._boxes = {}
-        for key, (text, _) in IMPORTS.items():
-            box = w.check_box(text, first_launch and key in ("options", "config"))
-            layout.addWidget(box)
-            self._boxes[key] = box
-
-        row = QHBoxLayout()
-        row.addStretch(1)
-        cancel = w.button("Cancel")
-        cancel.clicked.connect(self.reject)
-        row.addWidget(cancel)
-        confirm = w.button("Play" if first_launch else "Copy", "primary",
-                           "play" if first_launch else "copy")
-        confirm.setDefault(True)
-        confirm.clicked.connect(self.accept)
-        row.addWidget(confirm)
-        layout.addLayout(row)
-
-    @property
-    def chosen(self) -> list[str]:
-        return [key for key, box in self._boxes.items() if box.isChecked()]

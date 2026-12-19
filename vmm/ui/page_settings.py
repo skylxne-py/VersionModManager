@@ -156,7 +156,7 @@ class SettingsPage(QWidget):
         layout.addWidget(w.label("WHAT PLAY DOES", "SectionTitle"))
         self.play_group = QButtonGroup(self)
         self.launcher_radio = QRadioButton(
-            "Open the Minecraft Launcher with this instance - works on servers")
+            "Open the Minecraft Launcher with this version - works on servers")
         self.offline_radio = QRadioButton("Start the game right away, offline - single-player only")
         offline = self.ctx.settings.play_mode == "offline"
         self.offline_radio.setChecked(offline)

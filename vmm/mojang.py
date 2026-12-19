@@ -375,7 +375,7 @@ def install_java(component: str, progress=None) -> Path:
                   if (listing.get(name) or {}).get(component)), None)
     if entry is None:
         raise RuntimeError(f"Mojang has no {component} for this computer. "
-                           "Set a Java path in the instance settings.")
+                           "Set a Java path in the launch settings.")
 
     home = paths.runtime_dir() / component
     files = _get_json(entry["manifest"]["url"])["files"]

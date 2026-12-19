@@ -120,7 +120,7 @@ class CommandTests(TempCase):
         self.assertIn("fabric.Knot", command)
         self.assertNotIn("--demo", command)
         self.assertFalse([a for a in command if "${" in a])
-        self.assertEqual(command[command.index("--gameDir") + 1], str(self.instance.game_dir))
+        self.assertEqual(command[command.index("--gameDir") + 1], str(self.mc))
 
     def test_token_only_used_while_valid(self):
         now = datetime.now(timezone.utc)
@@ -160,11 +160,13 @@ class CommandTests(TempCase):
 
 
 class HandOffTests(CommandTests):
+    apply_mods = mock.Mock()
+
     def hand_off(self, running):
         with mock.patch.object(launcher, "launcher_is_running", return_value=running), \
                 mock.patch.object(launcher, "_launcher_command", return_value=["x"]), \
                 mock.patch.object(launcher.subprocess, "Popen") as popen:
-            launcher.hand_off(self.mc, self.instance)
+            launcher.hand_off(self.mc, self.instance, self.apply_mods)
             return popen
 
     def test_profile_written_then_reused_while_launcher_runs(self):
@@ -174,11 +176,13 @@ class HandOffTests(CommandTests):
         with self.assertRaises(launcher.LauncherRunning):
             self.hand_off(True)
         self.assertEqual(len(fabric.read_launcher_profiles(self.mc)["profiles"]), 1)
+        self.apply_mods.assert_not_called()
 
         self.hand_off(False).assert_called_once()
         data = fabric.read_launcher_profiles(self.mc)
         profile = data["profiles"][launcher.profile_key(self.instance)]
-        self.assertEqual(profile["gameDir"], str(self.instance.game_dir))
+        self.assertNotIn("gameDir", profile)
+        self.apply_mods.assert_called_once()
         self.assertEqual(profile["lastVersionId"], "fabric-loader-0.16.9-1.21")
         self.assertEqual(profile["javaArgs"], "-Xmx4096M")
         self.assertEqual(data["profiles"]["other"], other)
@@ -188,48 +192,6 @@ class HandOffTests(CommandTests):
         self.instance.config.memory_mb = 0
         with self.assertRaises(launcher.LauncherRunning):
             self.hand_off(True)
-
-
-class ModSyncTests(TempCase):
-    def names(self):
-        return sorted(p.name for p in (self.instance.game_dir / "mods").iterdir())
-
-    def test_only_managed_jars_are_removed(self):
-        for name in ("a.jar", "b.jar"):
-            (self.folder.path / name).write_bytes(name.encode())
-        self.instance.sync_mods()
-        (self.instance.game_dir / "mods" / "by-hand.jar").write_bytes(b"x")
-        self.folder.set_enabled("b.jar", False)
-        self.instance.sync_mods()
-        self.assertEqual(self.names(), ["a.jar", "by-hand.jar"])
-        self.instance.config.loader = "vanilla"
-        self.instance.sync_mods()
-        self.assertEqual(self.names(), ["by-hand.jar"])
-
-    def test_game_folder_is_not_mistaken_for_mods(self):
-        (self.folder.path / "a.jar").write_bytes(b"a")
-        self.instance.sync_mods()
-        self.assertEqual(self.folder.count(), (1, 1))
-
-
-class ImportTests(TempCase):
-    def test_never_overwrites_and_skips_existing_worlds(self):
-        (self.mc / "options.txt").write_text("from launcher")
-        (self.mc / "config/sub").mkdir(parents=True)
-        (self.mc / "config/sub/mod.json").write_text("{}")
-        for world in ("Old", "New"):
-            (self.mc / "saves" / world).mkdir(parents=True)
-            (self.mc / "saves" / world / "level.dat").write_text("theirs")
-        game = self.instance.game_dir
-        (game / "saves/Old").mkdir(parents=True)
-        (game / "options.txt").write_text("mine")
-
-        copied, skipped = instances.import_from(self.mc, game, ["options", "config", "saves"])
-        self.assertEqual((copied, skipped), (2, ["Old"]))
-        self.assertEqual((game / "options.txt").read_text(), "mine")
-        self.assertTrue((game / "config/sub/mod.json").is_file())
-        self.assertFalse((game / "saves/Old/level.dat").exists())
-        self.assertEqual(self.instance.worlds(), ["New", "Old"])
 
 
 class InstanceTests(TempCase):
@@ -243,10 +205,8 @@ class InstanceTests(TempCase):
 
     def test_duplicate_gets_its_own_identity(self):
         self.instance.save()
-        (self.instance.game_dir / "saves/World").mkdir(parents=True)
         copy = Instance(instances.duplicate(self.library, self.folder, "Copy"))
         self.assertNotEqual(copy.config.id, self.instance.config.id)
-        self.assertEqual(copy.worlds(), ["World"])
 
 
 if __name__ == "__main__":

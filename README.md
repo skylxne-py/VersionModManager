@@ -1,7 +1,7 @@
 # Version Mod Manager
 
-A desktop app for keeping one mod folder per Minecraft version, playing each as
-its own instance or applying it to Minecraft with a click, installing Fabric loaders, and downloading mods
+A desktop app for keeping one mod folder per Minecraft version, playing or
+applying any of them with a click, installing Fabric loaders, and downloading mods
 from Modrinth without opening a browser.
 
 ![Fabric](https://img.shields.io/badge/loader-Fabric-dbd0b4) ![Python](https://img.shields.io/badge/python-3.10%2B-blue) ![License](https://img.shields.io/badge/license-MIT-green)
@@ -116,32 +116,26 @@ from Settings.
 You can drop `.jar` files straight into a library folder in Explorer - the app
 picks them up on its own.
 
-## Playing a folder as an instance
+## Playing a version
 
-**Play** runs a folder with its own game directory, so its worlds, options and
-configs stay separate from `.minecraft` and from your other folders:
+**Play** works like picking a version in the Minecraft Launcher: it switches
+`.minecraft\mods` to the folder's mods, then starts that Minecraft version.
+Worlds, resource packs, options and servers are shared between all versions.
 
-```
-library\1.21.1\
-    *.jar, vmm.json       the mods
-    instance.json         loader, memory, JVM arguments, Java, window size
-    minecraft\            worlds, options, configs, logs
-```
-
-The first launch offers to copy your options, server list, mod configs, packs or
-worlds from `.minecraft`. Nothing is moved, and nothing in the instance is ever
-overwritten. *Duplicate* copies an instance's worlds and *Delete folder* deletes
-them; the confirmation lists them first.
+The mods folder is backed up first, following the same settings as *Apply to
+Minecraft*. Each folder can have its own loader version, memory, JVM arguments,
+Java and window size under *Launch settings*.
 
 | How | What happens | Servers |
 | --- | --- | --- |
-| **Through the Minecraft Launcher** (default) | Adds a launcher profile for the instance, then opens the launcher so you can press Play there. | Yes |
+| **Through the Minecraft Launcher** (default) | Adds a launcher profile for the version, then opens the launcher so you can press Play there. | Yes |
 | **Offline** | Starts the game directly, downloading missing game files and Java from Mojang. | No, single-player only |
 
 Choose the default in Settings, or use the arrow next to Play. Online play goes
 through the launcher because it no longer stores a sign-in token that other apps
 can read. The launcher only reads profiles when it starts, so close it before
-playing a new or changed instance.
+playing a new or changed version. Always start from this app when switching
+versions, since that's what swaps the mods.
 
 ## The four pages
 
@@ -185,7 +179,7 @@ vmm/
     fabric.py         Fabric Meta API + loader installation
     modrinth.py       Modrinth API v2 client
     installer.py      downloading a mod and its dependencies
-    instances.py      per-folder game directory and launch settings
+    instances.py      per-folder launch settings
     accounts.py       accounts from the official launcher
     mojang.py         game files, assets and Java from Mojang
     launcher.py       starting the game, directly or through the launcher

@@ -32,7 +32,7 @@ def ensure_loader(minecraft_dir: Path, instance: Instance) -> str:
         available = fabric.loader_versions_for(game) or fabric.loader_versions_for(game, False)
         if not available:
             raise RuntimeError(f"Fabric doesn't support Minecraft {game}. Choose “No loader” "
-                               "in the instance settings to play without mods.")
+                               "in the launch settings to play without mods.")
         wanted = available[0]["version"]
     if not fabric.is_installed(minecraft_dir, game, wanted):
         return fabric.install(minecraft_dir, game, wanted, create_profile=False)
@@ -69,7 +69,7 @@ def build_command(java: Path, meta: dict, instance: Instance, account: Account,
         "user_properties": "{}",
         "version_name": meta["id"],
         "version_type": meta.get("type", "release"),
-        "game_directory": str(instance.game_dir),
+        "game_directory": str(minecraft_dir),
         "assets_root": str(Path(minecraft_dir) / "assets"),
         "game_assets": str(game_assets),
         "assets_index_name": meta["assetIndex"]["id"],
@@ -138,7 +138,16 @@ class RunningGame:
         return None
 
 
-def prepare(minecraft_dir: Path, instance: Instance, account: Account, progress=None) -> list[str]:
+def _switch_mods(apply_mods) -> None:
+    try:
+        apply_mods()
+    except (OSError, RuntimeError) as exc:
+        raise RuntimeError("Could not switch mods. If Minecraft is already running, "
+                           f"close it first. ({exc})") from exc
+
+
+def prepare(minecraft_dir: Path, instance: Instance, account: Account, apply_mods,
+            progress=None) -> list[str]:
     minecraft_dir = Path(minecraft_dir)
 
     def say(message: str) -> None:
@@ -150,7 +159,7 @@ def prepare(minecraft_dir: Path, instance: Instance, account: Account, progress=
     if instance.config.java_path:
         java = Path(instance.config.java_path)
         if not java.is_file():
-            raise RuntimeError(f"The Java set for this instance doesn't exist: {java}")
+            raise RuntimeError(f"The Java set for this version doesn't exist: {java}")
     else:
         java = mojang.ensure_java(minecraft_dir, meta, progress)
 
@@ -163,9 +172,9 @@ def prepare(minecraft_dir: Path, instance: Instance, account: Account, progress=
     index = mojang.asset_index(minecraft_dir, meta)
     mojang.download_all(mojang.asset_files(minecraft_dir, index), "Assets", progress)
 
-    say("Preparing mods...")
-    instance.sync_mods()
-    game_assets = mojang.legacy_assets(minecraft_dir, index, instance.game_dir)
+    say("Switching mods...")
+    _switch_mods(apply_mods)
+    game_assets = mojang.legacy_assets(minecraft_dir, index, minecraft_dir)
     natives = paths.cache_dir() / "natives" / meta["client_id"]
     mojang.extract_natives(native_archives, natives)
 
@@ -174,9 +183,10 @@ def prepare(minecraft_dir: Path, instance: Instance, account: Account, progress=
                          natives, game_assets)
 
 
-def start(minecraft_dir: Path, instance: Instance, account: Account, progress=None) -> RunningGame:
-    command = prepare(minecraft_dir, instance, account, progress)
-    logs = instance.game_dir / "logs"
+def start(minecraft_dir: Path, instance: Instance, account: Account, apply_mods,
+          progress=None) -> RunningGame:
+    command = prepare(minecraft_dir, instance, account, apply_mods, progress)
+    logs = Path(minecraft_dir) / "logs"
     logs.mkdir(parents=True, exist_ok=True)
 
     flags = 0
@@ -189,9 +199,9 @@ def start(minecraft_dir: Path, instance: Instance, account: Account, progress=No
     started = time.time() - 2
     with open(logs / "vmm-output.log", "wb") as output:
         process = subprocess.Popen(
-            command, cwd=instance.game_dir, stdin=subprocess.DEVNULL,
+            command, cwd=minecraft_dir, stdin=subprocess.DEVNULL,
             stdout=output, stderr=subprocess.STDOUT, creationflags=flags)
-    return RunningGame(process, instance.game_dir, started)
+    return RunningGame(process, Path(minecraft_dir), started)
 
 
 def launcher_is_running() -> bool:
@@ -228,7 +238,6 @@ def launcher_profile(minecraft_dir: Path, instance: Instance, version_id: str) -
         "name": instance.name,
         "type": "custom",
         "lastVersionId": version_id,
-        "gameDir": str(instance.game_dir),
     }
     if config.memory_mb or config.jvm_args.strip():
         meta = mojang.resolve_version(minecraft_dir, version_id)
@@ -240,25 +249,25 @@ def launcher_profile(minecraft_dir: Path, instance: Instance, version_id: str) -
     return profile
 
 
-def hand_off(minecraft_dir: Path, instance: Instance, progress=None) -> str:
+def hand_off(minecraft_dir: Path, instance: Instance, apply_mods, progress=None) -> str:
     command = _launcher_command()
     if command is None:
         raise RuntimeError("The official Minecraft Launcher isn't installed.")
     if progress:
-        progress(0, 0, "Preparing instance...")
+        progress(0, 0, "Preparing version...")
 
     version_id = ensure_loader(minecraft_dir, instance)
     wanted = launcher_profile(minecraft_dir, instance, version_id)
     key = profile_key(instance)
     current = fabric.read_launcher_profiles(minecraft_dir).get("profiles", {}).get(key, {})
-    compared = {*wanted, "javaArgs", "javaDir", "resolution"}
+    compared = {*wanted, "gameDir", "javaArgs", "javaDir", "resolution"}
     running = launcher_is_running()
     if running and any(current.get(k) != wanted.get(k) for k in compared):
         raise LauncherRunning(
             "Close the Minecraft Launcher, then press Play again. It only picks up "
-            "new or changed instances when it starts.")
+            "new or changed versions when it starts.")
 
-    instance.sync_mods()
+    _switch_mods(apply_mods)
     instance.save()
     if not running:
         fabric.write_launcher_profile(minecraft_dir, key, wanted)
