@@ -1,25 +1,21 @@
-"""Library page - version folders on the left, their mods on the right."""
-
 from __future__ import annotations
 
 from pathlib import Path
 
-from PyQt6.QtCore import QSize, Qt, pyqtSignal
+from PyQt6.QtCore import QSize, Qt, QTimer, pyqtSignal
 from PyQt6.QtWidgets import (QComboBox, QDialog, QFileDialog, QHBoxLayout, QLineEdit,
                              QListWidget, QListWidgetItem, QMenu, QProgressBar,
                              QStackedWidget, QVBoxLayout, QWidget)
 
-from .. import fabric, installer, paths, tasks
+from .. import accounts, fabric, installer, instances, launcher, paths, tasks
+from ..instances import Instance
 from ..library import ModEntry, ModFolder, apply_folder, plan_apply
 from . import icons, theme, widgets as w
 from .context import AppContext
+from .instance_dialogs import ImportDialog, InstanceDialog
 
 C = theme.C
 
-
-# ---------------------------------------------------------------------------
-# Rows
-# ---------------------------------------------------------------------------
 
 class FolderRow(QWidget):
     def __init__(self, folder: ModFolder, parent=None):
@@ -102,10 +98,6 @@ class ModRow(QWidget):
             self.setStyleSheet("QLabel { color: %s; }" % C["text_muted"])
 
 
-# ---------------------------------------------------------------------------
-# New folder dialog
-# ---------------------------------------------------------------------------
-
 class NewFolderDialog(QDialog):
     def __init__(self, parent=None, suggested: str = ""):
         super().__init__(parent)
@@ -169,10 +161,6 @@ class NewFolderDialog(QDialog):
         return self.version_combo.currentText().strip()
 
 
-# ---------------------------------------------------------------------------
-# Page
-# ---------------------------------------------------------------------------
-
 class LibraryPage(QWidget):
     def __init__(self, ctx: AppContext, parent=None):
         super().__init__(parent)
@@ -180,7 +168,12 @@ class LibraryPage(QWidget):
         self._folder: ModFolder | None = None
         self._filter = ""
         self._busy = False
+        self._games: dict[str, launcher.RunningGame] = {}
         self.setAcceptDrops(True)
+
+        self._game_timer = QTimer(self)
+        self._game_timer.setInterval(1000)
+        self._game_timer.timeout.connect(self._poll_games)
 
         root = QHBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -194,7 +187,6 @@ class LibraryPage(QWidget):
         ctx.folderContentChanged.connect(self.reload_mods)
         ctx.settingsChanged.connect(self.reload_folders)
 
-    # ---- construction -------------------------------------------------
     def _build_sidebar(self) -> QWidget:
         panel = QWidget()
         panel.setFixedWidth(258)
@@ -233,7 +225,6 @@ class LibraryPage(QWidget):
         return panel
 
     def _build_detail(self) -> QWidget:
-        """Two states: a prompt when nothing is selected, and the folder view."""
         self.detail_stack = QStackedWidget()
 
         placeholder = QWidget()
@@ -258,7 +249,6 @@ class LibraryPage(QWidget):
         layout.setContentsMargins(22, 18, 22, 18)
         layout.setSpacing(14)
 
-        # Title row
         title_row = QHBoxLayout()
         title_row.setSpacing(10)
         self.title = w.label("No folder selected", "PageTitle")
@@ -268,15 +258,24 @@ class LibraryPage(QWidget):
         title_row.addWidget(self.version_badge, alignment=Qt.AlignmentFlag.AlignVCenter)
         title_row.addStretch(1)
 
-        self.apply_btn = w.button("Apply to Minecraft", "primary", "apply")
+        self.apply_btn = w.button("Apply to Minecraft", "", "apply",
+                                  "Copy these mods into .minecraft/mods instead of playing "
+                                  "this folder as its own instance")
         self.apply_btn.clicked.connect(self.apply_to_minecraft)
         title_row.addWidget(self.apply_btn)
+
+        self.play_btn = w.button("Play", "primary", "play")
+        self.play_btn.clicked.connect(self._play_clicked)
+        title_row.addWidget(self.play_btn)
+        self.play_menu_btn = w.button("", "", "chevron-down", "More ways to play")
+        self.play_menu_btn.setFixedWidth(38)
+        self.play_menu_btn.clicked.connect(self._play_menu)
+        title_row.addWidget(self.play_menu_btn)
         layout.addLayout(title_row)
 
         self.subtitle = w.label("", "PageSubtitle")
         layout.addWidget(self.subtitle)
 
-        # Toolbar
         toolbar = QHBoxLayout()
         toolbar.setSpacing(8)
         self.search = w.SearchInput("Filter mods...", delay=140)
@@ -307,7 +306,6 @@ class LibraryPage(QWidget):
         toolbar.addWidget(more_btn)
         layout.addLayout(toolbar)
 
-        # Bulk row
         bulk = QHBoxLayout()
         bulk.setSpacing(10)
         self.select_all = w.check_box("Enable all")
@@ -323,6 +321,9 @@ class LibraryPage(QWidget):
         self.progress.setTextVisible(False)
         self.progress.hide()
         layout.addWidget(self.progress)
+        self.progress_label = w.label("", "Muted")
+        self.progress_label.hide()
+        layout.addWidget(self.progress_label)
 
         self.mod_list = QListWidget()
         self.mod_list.setSelectionMode(QListWidget.SelectionMode.NoSelection)
@@ -344,7 +345,6 @@ class LibraryPage(QWidget):
 
         return panel
 
-    # ---- loading ------------------------------------------------------
     def reload_folders(self) -> None:
         self.ctx.ensure_selection()
         folders = self.ctx.library.folders()
@@ -433,10 +433,14 @@ class LibraryPage(QWidget):
         self.reload_mods()
 
     def _set_actions_enabled(self, enabled: bool) -> None:
-        for widget in (self.apply_btn, self.update_btn, self.search, self.select_all):
+        for widget in (self.apply_btn, self.update_btn, self.search, self.select_all,
+                       self.play_btn, self.play_menu_btn):
             widget.setEnabled(enabled and not self._busy)
+        running = self._folder is not None and self._folder.name in self._games
+        if not self._busy:
+            self.play_btn.setText("Stop" if running else "Play")
+            self.play_btn.setIcon(icons.icon("stop" if running else "play", "#0b1020", 16))
 
-    # ---- folder actions -----------------------------------------------
     def create_folder(self) -> None:
         dialog = NewFolderDialog(self)
         if dialog.exec() != QDialog.DialogCode.Accepted:
@@ -487,8 +491,14 @@ class LibraryPage(QWidget):
         menu.addAction(icons.icon("copy", C["text_dim"], 15), "Duplicate",
                        lambda: self._duplicate_folder(folder))
         menu.addSeparator()
+        menu.addAction(icons.icon("settings", C["text_dim"], 15), "Instance settings...",
+                       lambda: self._instance_settings(folder))
         menu.addAction(icons.icon("edit", C["text_dim"], 15), "Set Minecraft version...",
                        lambda: self._set_game_version(folder))
+        menu.addAction(icons.icon("download", C["text_dim"], 15), "Copy from .minecraft...",
+                       lambda: self._import_into(folder))
+        menu.addAction(icons.icon("folder", C["text_dim"], 15), "Open game folder",
+                       lambda: self._open_game_folder(folder))
         menu.addSeparator()
         menu.addAction(icons.icon("trash", C["danger"], 15), "Delete folder",
                        lambda: self._delete_folder(folder))
@@ -510,14 +520,20 @@ class LibraryPage(QWidget):
         self.ctx.foldersChanged.emit()
 
     def _duplicate_folder(self, folder: ModFolder) -> None:
-        try:
-            copy = self.ctx.library.duplicate(folder, f"{folder.name} copy")
-        except (FileExistsError, OSError) as exc:
-            self.ctx.notify(str(exc), "error")
+        if self._busy:
+            self.ctx.notify("Wait for the current task to finish first.", "error")
             return
-        self.ctx.select(copy.name)
-        self.ctx.foldersChanged.emit()
-        self.ctx.notify(f'Duplicated to "{copy.name}".', "success")
+
+        def done(copy) -> None:
+            self._set_busy(False)
+            self.ctx.select(copy.name)
+            self.ctx.foldersChanged.emit()
+            self.ctx.notify(f'Duplicated to "{copy.name}".', "success")
+
+        self._set_busy(True)
+        self._on_progress(0, 0, f"Duplicating {folder.name}...")
+        tasks.run_task(instances.duplicate, self.ctx.library, folder, f"{folder.name} copy",
+                       on_done=done, on_error=self._task_failed)
 
     def _set_game_version(self, folder: ModFolder) -> None:
         dialog = NewFolderDialog(self, folder.name)
@@ -529,11 +545,19 @@ class LibraryPage(QWidget):
             self.ctx.foldersChanged.emit()
 
     def _delete_folder(self, folder: ModFolder) -> None:
+        if folder.name in self._games:
+            self.ctx.notify(f"{folder.name} is running. Close the game first.", "error")
+            return
         _, total = folder.count()
+        instance = Instance(folder)
+        worlds = instance.worlds()
+        message = (f"This permanently deletes the folder and its {total} mod file"
+                   f"{'' if total == 1 else 's'}. Your .minecraft folder is untouched.")
+        if worlds:
+            message += (f"\n\nIt also deletes {len(worlds)} world"
+                        f"{'' if len(worlds) == 1 else 's'} saved in this instance:")
         dialog = w.ConfirmDialog(
-            f'Delete "{folder.name}"?',
-            f"This permanently deletes the folder and its {total} mod file"
-            f"{'' if total == 1 else 's'}. Mods already copied into Minecraft are untouched.",
+            f'Delete "{folder.name}"?', message, details=worlds,
             confirm_text="Delete folder", tone="danger", parent=self,
         )
         if dialog.exec() != QDialog.DialogCode.Accepted:
@@ -543,6 +567,7 @@ class LibraryPage(QWidget):
         except OSError as exc:
             self.ctx.notify(f"Could not delete: {exc}", "error")
             return
+        self._forget_launcher_profile(instance)
         self.ctx.select("")
         self.ctx.foldersChanged.emit()
         self.ctx.notify(f'Deleted "{folder.name}".', "success")
@@ -551,7 +576,6 @@ class LibraryPage(QWidget):
         if self._folder is not None:
             paths.open_in_file_manager(self._folder.path)
 
-    # ---- mod actions --------------------------------------------------
     def _set_mod_enabled(self, filename: str, enabled: bool) -> None:
         if self._folder is None:
             return
@@ -562,7 +586,6 @@ class LibraryPage(QWidget):
     def _toggle_all(self) -> None:
         if self._folder is None:
             return
-        # Tri-state click cycles oddly; drive it from the current counts instead.
         enabled, total = self._folder.count()
         self._folder.set_all_enabled(enabled != total)
         self.reload_mods()
@@ -613,7 +636,6 @@ class LibraryPage(QWidget):
             self.ctx.notify(f"Added {added} mod{'' if added == 1 else 's'}.", "success")
 
     def _refresh_folder_row(self) -> None:
-        """Update the sidebar counts without rebuilding (and losing) the selection."""
         for index in range(self.folder_list.count()):
             item = self.folder_list.item(index)
             if item.data(Qt.ItemDataRole.UserRole) != self.ctx.selected_name:
@@ -626,7 +648,186 @@ class LibraryPage(QWidget):
             self.folder_list.setItemWidget(item, row)
             return
 
-    # ---- apply --------------------------------------------------------
+    def _instance_settings(self, folder: ModFolder) -> None:
+        instance = Instance(folder)
+        if InstanceDialog(instance, self).exec() != QDialog.DialogCode.Accepted:
+            return
+        try:
+            instance.save()
+        except OSError as exc:
+            self.ctx.notify(f"Could not save: {exc}", "error")
+            return
+        self.ctx.notify("Instance settings saved.", "success")
+
+    def _open_game_folder(self, folder: ModFolder) -> None:
+        instance = Instance(folder)
+        # opening it would create it and skip the first launch dialog
+        if instance.is_new:
+            self.ctx.notify("This folder hasn't been played yet, so it has no game folder.")
+        else:
+            paths.open_in_file_manager(instance.game_dir)
+
+    def _import_into(self, folder: ModFolder) -> None:
+        if self._busy or folder.name in self._games:
+            self.ctx.notify("Close the game and let the current task finish first.", "error")
+            return
+        instance = Instance(folder)
+        dialog = ImportDialog(instance, False, self)
+        if dialog.exec() != QDialog.DialogCode.Accepted or not dialog.chosen:
+            return
+        self._set_busy(True)
+        self._on_progress(0, 0, "Copying from .minecraft...")
+        tasks.run_task(instances.import_from, self.ctx.settings.minecraft_path,
+                       instance.game_dir, dialog.chosen, on_done=self._import_done,
+                       on_error=self._task_failed, on_progress=self._on_progress)
+
+    def _import_done(self, result) -> None:
+        copied, skipped = result
+        self._set_busy(False)
+        message = f"Copied {copied} file{'' if copied == 1 else 's'} from .minecraft."
+        if skipped:
+            message += (f"\nSkipped {len(skipped)} (already there or in use): "
+                        + ", ".join(skipped[:3]) + ("..." if len(skipped) > 3 else ""))
+        self.ctx.notify(message, "info" if skipped else "success")
+
+    def _forget_launcher_profile(self, instance: Instance) -> None:
+        try:
+            if not launcher.launcher_is_running():
+                fabric.remove_launcher_profile(
+                    self.ctx.settings.minecraft_path, launcher.profile_key(instance))
+        except (OSError, RuntimeError):
+            pass
+
+    def _account(self) -> accounts.Account | None:
+        settings = self.ctx.settings
+        return accounts.pick(accounts.load_accounts(settings.minecraft_path), settings.account)
+
+    def _play_clicked(self) -> None:
+        if self._folder is None:
+            return
+        if self._folder.name in self._games:
+            self._stop_game(self._folder.name)
+            return
+        account = self._account()
+        if account is not None and account.online:
+            self.play("direct")
+        else:
+            self.play("direct" if self.ctx.settings.play_mode == "offline" else "launcher")
+
+    def _play_menu(self) -> None:
+        folder = self._folder
+        if folder is None:
+            return
+        account = self._account()
+        menu = QMenu(self)
+        if account is not None and account.online:
+            menu.addAction(icons.icon("play", C["text_dim"], 15), f"Play as {account.name}",
+                           lambda: self.play("direct"))
+        menu.addAction(icons.icon("external", C["text_dim"], 15),
+                       "Play through the Minecraft Launcher", lambda: self.play("launcher"))
+        if account is not None and not account.online:
+            menu.addAction(icons.icon("play", C["text_dim"], 15),
+                           "Play offline (single-player only)", lambda: self.play("direct"))
+        menu.addSeparator()
+        menu.addAction(icons.icon("settings", C["text_dim"], 15), "Instance settings...",
+                       lambda: self._instance_settings(folder))
+        menu.addAction(icons.icon("folder", C["text_dim"], 15), "Open game folder",
+                       lambda: self._open_game_folder(folder))
+        menu.exec(self.play_menu_btn.mapToGlobal(self.play_menu_btn.rect().bottomLeft()))
+
+    def play(self, how: str) -> None:
+        folder = self._folder
+        if folder is None or self._busy:
+            return
+        if folder.name in self._games:
+            self.ctx.notify(f"{folder.name} is already running.", "error")
+            return
+        minecraft_dir = self.ctx.settings.minecraft_path
+        if not paths.looks_like_minecraft_dir(minecraft_dir):
+            self.ctx.notify(f"{minecraft_dir} doesn't look like a Minecraft folder. "
+                            "Set it in Settings.", "error")
+            self.ctx.navigate.emit("settings")
+            return
+        if not folder.game_version:
+            self._set_game_version(folder)
+            return
+        account = self._account()
+        if how == "direct" and account is None:
+            self.ctx.notify("No Minecraft account found. Sign in to the official Minecraft "
+                            "Launcher once, then try again.", "error")
+            return
+
+        instance = Instance(folder)
+        wanted: list[str] = []
+        if instance.is_new:
+            dialog = ImportDialog(instance, True, self)
+            if dialog.exec() != QDialog.DialogCode.Accepted:
+                return
+            wanted = dialog.chosen
+
+        def work(progress=None):
+            if wanted:
+                progress(0, 0, "Copying from .minecraft...")
+                instances.import_from(minecraft_dir, instance.game_dir, wanted, progress)
+            if how == "launcher":
+                return launcher.hand_off(minecraft_dir, instance, progress)
+            return launcher.start(minecraft_dir, instance, account, progress)
+
+        self._set_busy(True)
+        done = self._handed_off if how == "launcher" else (
+            lambda game: self._game_started(instance.name, game))
+        tasks.run_task(work, on_done=done, on_error=self._task_failed,
+                       on_progress=self._on_progress)
+
+    def _handed_off(self, name: str) -> None:
+        self._set_busy(False)
+        self.ctx.notify(f'Opening the Minecraft Launcher. Choose "{name}" in the version list '
+                        "and press Play there.", "success")
+
+    def _game_started(self, name: str, game) -> None:
+        self._games[name] = game
+        self._game_timer.start()
+        self._set_busy(False)
+        self.ctx.notify(f"Starting {name}. The window can take a moment to appear.", "success")
+
+    def _stop_game(self, name: str) -> None:
+        dialog = w.ConfirmDialog(
+            f"Force {name} to close?",
+            "The game won't get to save, so recent changes to an open world can be lost. "
+            "Quitting from inside the game is safer.",
+            confirm_text="Force close", tone="danger", parent=self)
+        if dialog.exec() == QDialog.DialogCode.Accepted and name in self._games:
+            self._games[name].stop()
+
+    def _poll_games(self) -> None:
+        ended = [(name, game) for name, game in self._games.items()
+                 if game.exit_code() is not None]
+        for name, _ in ended:
+            del self._games[name]
+        if not self._games:
+            self._game_timer.stop()
+        if ended:
+            self._set_actions_enabled(self._folder is not None)
+        for name, game in ended:
+            if game.exit_code() != 0 and not game.stopped:
+                self._show_crash(name, game)
+
+    def _show_crash(self, name: str, game) -> None:
+        log = game.failure_log()
+        details = []
+        if log is not None:
+            try:
+                lines = log.read_text(encoding="utf-8", errors="replace").splitlines()
+                details = [line[:110] for line in lines if line.strip()]
+                details = details[:8] if log.parent.name == "crash-reports" else details[-8:]
+            except OSError:
+                pass
+        dialog = w.ConfirmDialog(
+            f"{name} crashed", f"Minecraft closed unexpectedly (exit code {game.exit_code()}).",
+            details=details, confirm_text="Open log folder", parent=self)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            paths.open_in_file_manager(log.parent if log else game.game_dir)
+
     def apply_to_minecraft(self) -> None:
         folder = self._folder
         if folder is None:
@@ -695,19 +896,25 @@ class LibraryPage(QWidget):
         self._set_busy(False)
         self.ctx.notify(f"Apply failed: {message}", "error")
 
+    def _task_failed(self, message: str) -> None:
+        self._set_busy(False)
+        self.ctx.notify(message, "error")
+
     def _on_progress(self, current: int, total: int, message: str) -> None:
-        self.progress.setMaximum(max(total, 1))
+        self.progress.setMaximum(total)
         self.progress.setValue(current)
+        self.progress_label.setText(message)
 
     def _set_busy(self, busy: bool, label: str = "") -> None:
         self._busy = busy
         self.progress.setVisible(busy)
+        self.progress_label.setVisible(busy)
         if busy:
             self.progress.setValue(0)
+            self.progress_label.setText("")
         self.apply_btn.setText(label or "Apply to Minecraft")
         self._set_actions_enabled(self._folder is not None)
 
-    # ---- updates ------------------------------------------------------
     def check_updates(self) -> None:
         folder = self._folder
         if folder is None:
@@ -776,8 +983,7 @@ class LibraryPage(QWidget):
         self._refresh_folder_row()
         self.ctx.notify(f"Updated {count} mod{'' if count == 1 else 's'}.", "success")
 
-    # ---- drag & drop --------------------------------------------------
-    def dragEnterEvent(self, event):  # noqa: N802 - Qt naming
+    def dragEnterEvent(self, event):  # noqa: N802
         if self._folder is not None and event.mimeData().hasUrls():
             if any(u.toLocalFile().lower().endswith(".jar") for u in event.mimeData().urls()):
                 event.acceptProposedAction()

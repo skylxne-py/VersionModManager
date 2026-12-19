@@ -1,11 +1,3 @@
-"""Generate the application icon from the same glyph the UI uses.
-
-Produces ``assets/icon.ico`` (multi-size, for the Windows exe and title bar) and
-``assets/icon.png`` (256px, for Linux desktop entries and macOS).
-
-Run: python tools/make_icon.py
-"""
-
 from __future__ import annotations
 
 import os
@@ -56,9 +48,8 @@ def png_bytes(image: QImage) -> bytes:
 
 
 def pack_ico(images: dict[int, bytes]) -> bytes:
-    """Build an .ico whose entries are PNG payloads (supported since Vista)."""
     count = len(images)
-    header = struct.pack("<HHH", 0, 1, count)          # reserved, type=icon, count
+    header = struct.pack("<HHH", 0, 1, count)
     offset = 6 + 16 * count
 
     entries, payloads = b"", b""
@@ -66,12 +57,12 @@ def pack_ico(images: dict[int, bytes]) -> bytes:
         data = images[size]
         entries += struct.pack(
             "<BBBBHHII",
-            size if size < 256 else 0,                  # width  (0 means 256)
-            size if size < 256 else 0,                  # height
-            0,                                          # palette size
-            0,                                          # reserved
-            1,                                          # colour planes
-            32,                                         # bits per pixel
+            size if size < 256 else 0,
+            size if size < 256 else 0,
+            0,
+            0,
+            1,
+            32,
             len(data),
             offset,
         )
@@ -80,7 +71,7 @@ def pack_ico(images: dict[int, bytes]) -> bytes:
     return header + entries + payloads
 
 
-_app = None    # QPainter/QImage need a live application object
+_app = None
 
 
 def main() -> int:

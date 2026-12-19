@@ -1,11 +1,3 @@
-"""Version Mod Manager - entry point.
-
-Run with ``--selftest`` to check that this machine (or this frozen build) has
-everything the app needs: Qt plugins, writable app data, and network access.
-The report is written to ``<app data>/selftest.txt``; add ``--quiet`` to skip
-the dialog that a windowed build shows in place of console output.
-"""
-
 from __future__ import annotations
 
 import sys
@@ -23,18 +15,13 @@ def build_app() -> QApplication:
     app.setApplicationName(APP_NAME)
     app.setApplicationVersion(APP_VERSION)
     app.setOrganizationName("VersionModManager")
-    app.setDesktopFileName("versionmodmanager")   # Wayland/GNOME window grouping
+    app.setDesktopFileName("versionmodmanager")
     app.setStyle("Fusion")
     app.setStyleSheet(theme.stylesheet(icons.write_qss_assets(paths.cache_dir())))
     return app
 
 
 def selftest() -> int:
-    """Report on this environment. Exit code 0 means everything needed is present.
-
-    A windowed frozen build has no console, so the report is also written to the
-    app data folder and shown in a dialog.
-    """
     import platform
 
     problems: list[str] = []
@@ -73,7 +60,7 @@ def selftest() -> int:
         check("svg icons render", not icons.pixmap("layers", theme.C["accent"], 32).isNull())
         check("app icon bundled", paths.resource_path("assets", "icon.png").is_file(),
               fatal=False)
-    except Exception as exc:  # noqa: BLE001 - this is the diagnostic
+    except Exception as exc:  # noqa: BLE001
         check("Qt starts", False, repr(exc))
 
     emit("")
@@ -123,7 +110,6 @@ def selftest() -> int:
     except OSError:
         pass
 
-    # No console to read: show it instead (unless the caller asked us not to).
     if app is not None and sys.stdout is None and "--quiet" not in sys.argv:
         from PyQt6.QtWidgets import QMessageBox
 

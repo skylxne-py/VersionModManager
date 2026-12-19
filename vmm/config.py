@@ -1,5 +1,3 @@
-"""Persisted user settings."""
-
 from __future__ import annotations
 
 import json
@@ -13,16 +11,17 @@ from . import paths
 class Settings:
     minecraft_dir: str = ""
     library_dir: str = ""
-    apply_mode: str = "sync"          # "sync" mirrors the folder, "merge" only adds
+    apply_mode: str = "sync"
     backup_before_apply: bool = True
     backups_keep: int = 10
     show_snapshots: bool = False
     show_unstable_loaders: bool = False
     selected_folder: str = ""
     confirm_apply: bool = True
+    play_mode: str = "launcher"
+    account: str = ""
     window_geometry: list[int] = field(default_factory=list)
 
-    # ---- derived ------------------------------------------------------
     @property
     def minecraft_path(self) -> Path:
         return Path(self.minecraft_dir) if self.minecraft_dir else paths.default_minecraft_dir()
@@ -35,7 +34,6 @@ class Settings:
     def mods_path(self) -> Path:
         return self.minecraft_path / "mods"
 
-    # ---- persistence --------------------------------------------------
     @classmethod
     def load(cls) -> "Settings":
         file = paths.settings_file()

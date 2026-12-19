@@ -1,5 +1,3 @@
-"""Tiny helper for running blocking work off the UI thread."""
-
 from __future__ import annotations
 
 import sys
@@ -12,7 +10,7 @@ from PyQt6.QtCore import QObject, QRunnable, QThreadPool, pyqtSignal
 class TaskSignals(QObject):
     done = pyqtSignal(object)
     error = pyqtSignal(str)
-    progress = pyqtSignal(int, int, str)   # current, total, message
+    progress = pyqtSignal(int, int, str)
 
 
 class _Runnable(QRunnable):
@@ -25,19 +23,18 @@ class _Runnable(QRunnable):
         if wants_progress:
             self._kwargs["progress"] = signals.progress.emit
 
-    def run(self) -> None:  # executed on a pool thread
+    def run(self) -> None:
         try:
             result = self._fn(*self._args, **self._kwargs)
-        except Exception as exc:  # noqa: BLE001 - surfaced to the UI
-            # In a windowed frozen build stderr is None, so printing would raise
-            # a second exception on top of the one we're reporting.
+        except Exception as exc:  # noqa: BLE001
+            # no stderr in the windowed build
             if sys.stderr is not None:
                 traceback.print_exc()
             message = str(exc) or exc.__class__.__name__
             try:
                 self._signals.error.emit(message)
             except RuntimeError:
-                pass  # receiver already gone
+                pass
         else:
             try:
                 self._signals.done.emit(result)
@@ -45,7 +42,7 @@ class _Runnable(QRunnable):
                 pass
 
 
-# Signal carriers must outlive the pool thread, so hold a strong reference.
+# keep signals alive until the task is done
 _alive: set[TaskSignals] = set()
 
 
@@ -57,11 +54,6 @@ def run_task(
     on_progress: Callable[[int, int, str], None] | None = None,
     **kwargs: Any,
 ) -> TaskSignals:
-    """Run ``fn`` on the global thread pool and deliver results on the UI thread.
-
-    If ``on_progress`` is given, ``fn`` is called with an extra ``progress``
-    keyword it can call as ``progress(current, total, message)``.
-    """
     signals = TaskSignals()
     _alive.add(signals)
     if on_done is not None:
@@ -77,12 +69,6 @@ def run_task(
 
 
 class Latest:
-    """Guards against out-of-order async results (e.g. search-as-you-type).
-
-    Callers bump the token before starting work and drop any result whose
-    token is no longer current.
-    """
-
     def __init__(self) -> None:
         self._token = 0
 

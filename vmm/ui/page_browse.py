@@ -1,5 +1,3 @@
-"""Browse page - search Modrinth and install straight into a version folder."""
-
 from __future__ import annotations
 
 import webbrowser
@@ -25,10 +23,6 @@ def format_count(value: int) -> str:
         return f"{value / 1_000:.1f}k".replace(".0k", "k")
     return str(value)
 
-
-# ---------------------------------------------------------------------------
-# Version picker
-# ---------------------------------------------------------------------------
 
 class VersionPickerDialog(QDialog):
     def __init__(self, title: str, versions: list[dict], parent=None):
@@ -105,10 +99,6 @@ class VersionPickerDialog(QDialog):
             self.selected = item.data(Qt.ItemDataRole.UserRole)
         super().accept()
 
-
-# ---------------------------------------------------------------------------
-# Project card
-# ---------------------------------------------------------------------------
 
 class ProjectCard(QFrame):
     installRequested = pyqtSignal(dict)
@@ -192,10 +182,6 @@ class ProjectCard(QFrame):
             self.glyph.setPixmap(pixmap)
 
 
-# ---------------------------------------------------------------------------
-# Page
-# ---------------------------------------------------------------------------
-
 class BrowsePage(QWidget):
     def __init__(self, ctx: AppContext, parent=None):
         super().__init__(parent)
@@ -220,7 +206,6 @@ class BrowsePage(QWidget):
         title_row.addStretch(1)
         root.addLayout(title_row)
 
-        # Filters
         filters = QHBoxLayout()
         filters.setSpacing(8)
         self.search = w.SearchInput("Search mods on Modrinth...")
@@ -242,7 +227,7 @@ class BrowsePage(QWidget):
         self.sort_combo = QComboBox()
         for text, value in modrinth.SORT_OPTIONS:
             self.sort_combo.addItem(text, value)
-        self.sort_combo.setCurrentIndex(1)   # downloads
+        self.sort_combo.setCurrentIndex(1)
         self.sort_combo.currentIndexChanged.connect(lambda _: self.run_search())
         filters.addWidget(self.sort_combo)
         root.addLayout(filters)
@@ -256,7 +241,6 @@ class BrowsePage(QWidget):
         self.status = w.label("", "Muted")
         root.addWidget(self.status)
 
-        # Results
         self.results_host = QWidget()
         self.results = QVBoxLayout(self.results_host)
         self.results.setContentsMargins(0, 0, 6, 0)
@@ -277,7 +261,6 @@ class BrowsePage(QWidget):
         ctx.foldersChanged.connect(self.refresh_folders)
         ctx.selectionChanged.connect(lambda _: self.refresh_folders())
 
-    # ---- lifecycle ----------------------------------------------------
     def on_shown(self) -> None:
         self.refresh_folders()
         if not self.version_combo.count():
@@ -337,7 +320,6 @@ class BrowsePage(QWidget):
         if name:
             self.ctx.select(name)
 
-    # ---- search -------------------------------------------------------
     def run_search(self) -> None:
         self._offset = 0
         self._clear_results()
@@ -423,7 +405,6 @@ class BrowsePage(QWidget):
         if loading:
             self.status.setText("Searching Modrinth...")
 
-    # ---- install ------------------------------------------------------
     def _target(self) -> tuple[ModFolder | None, str]:
         folder = self.ctx.selected
         game_version = self.version_combo.currentText().strip()

@@ -1,5 +1,3 @@
-"""Application shell - sidebar navigation around the stacked pages."""
-
 from __future__ import annotations
 
 from PyQt6.QtCore import QSize, Qt
@@ -7,7 +5,7 @@ from PyQt6.QtGui import QIcon, QKeySequence, QShortcut
 from PyQt6.QtWidgets import (QButtonGroup, QHBoxLayout, QLabel, QMainWindow, QPushButton,
                              QStackedWidget, QVBoxLayout, QWidget)
 
-from .. import APP_NAME, APP_VERSION, paths
+from .. import APP_NAME, APP_VERSION, mojang, paths
 from ..config import Settings
 from . import icons, theme, widgets as w
 from .context import AppContext
@@ -73,7 +71,6 @@ class MainWindow(QMainWindow):
 
     @staticmethod
     def _app_icon() -> QIcon:
-        """Prefer the packaged multi-size icon; fall back to the drawn glyph."""
         packaged = paths.resource_path("assets", "icon.ico")
         if not packaged.is_file():
             packaged = paths.resource_path("assets", "icon.png")
@@ -83,7 +80,6 @@ class MainWindow(QMainWindow):
                 return icon
         return icons.icon("layers", C["accent"], 64)
 
-    # ---- sidebar ------------------------------------------------------
     def _build_sidebar(self) -> QWidget:
         panel = QWidget()
         panel.setObjectName("Sidebar")
@@ -148,7 +144,6 @@ class MainWindow(QMainWindow):
             self.footer.setText("Folder not found - open Settings")
             self.footer.setStyleSheet(f"font-size: 11px; color: {C['danger']};")
 
-    # ---- navigation ---------------------------------------------------
     def go_to(self, key: str) -> None:
         if key not in self.pages:
             return
@@ -164,7 +159,6 @@ class MainWindow(QMainWindow):
             page.on_shown()
         self._refresh_footer()
 
-    # ---- geometry -----------------------------------------------------
     def _restore_geometry(self) -> None:
         saved = self.ctx.settings.window_geometry
         if len(saved) == 4 and all(isinstance(v, int) for v in saved):
@@ -174,7 +168,8 @@ class MainWindow(QMainWindow):
                 return
         self.resize(1180, 760)
 
-    def closeEvent(self, event):  # noqa: N802 - Qt naming
+    def closeEvent(self, event):  # noqa: N802
+        mojang.cancelled.set()
         geometry = self.geometry()
         self.ctx.settings.window_geometry = [
             geometry.x(), geometry.y(), geometry.width(), geometry.height()]

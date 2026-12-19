@@ -1,5 +1,3 @@
-"""Colour palette and application stylesheet."""
-
 from __future__ import annotations
 
 C = {
@@ -24,7 +22,6 @@ C = {
     "danger_soft": "#331d22",
 }
 
-# Windows, then macOS, then the common Linux desktop fonts.
 FONT_STACK = (
     '"Segoe UI Variable Display", "Segoe UI", '
     '-apple-system, "SF Pro Text", "Helvetica Neue", '
@@ -39,7 +36,6 @@ MONO_STACK = (
 
 
 def stylesheet(assets: dict | None = None) -> str:
-    """Build the app stylesheet. ``assets`` maps indicator names to svg paths."""
     assets = assets or {}
 
     def image(name: str) -> str:
@@ -64,7 +60,6 @@ QWidget#Root, QMainWindow, QDialog {{
     background: {C['bg']};
 }}
 
-/* ---------------- Sidebar ---------------- */
 QWidget#Sidebar {{
     background: {C['sidebar']};
     border-right: 1px solid {C['border']};
@@ -106,7 +101,6 @@ QPushButton#NavButton:checked {{
     font-weight: 600;
 }}
 
-/* ---------------- Typography ---------------- */
 QLabel#PageTitle {{
     font-size: 21px;
     font-weight: 700;
@@ -126,7 +120,6 @@ QLabel#Muted {{ color: {C['text_muted']}; font-size: 12px; }}
 QLabel#ModTitle {{ font-size: 13px; font-weight: 600; }}
 QLabel#Mono {{ font-family: {MONO_STACK}; font-size: 11px; color: {C['text_muted']}; }}
 
-/* ---------------- Buttons ---------------- */
 QPushButton {{
     background: {C['elevated']};
     border: 1px solid {C['border_strong']};
@@ -180,7 +173,6 @@ QPushButton[variant="icon"] {{
 }}
 QPushButton[variant="icon"]:hover {{ background: {C['surface_hover']}; }}
 
-/* ---------------- Inputs ---------------- */
 QLineEdit, QPlainTextEdit, QTextEdit {{
     background: {C['surface']};
     border: 1px solid {C['border_strong']};
@@ -232,7 +224,6 @@ QSpinBox::up-button, QSpinBox::down-button {{
 QSpinBox::up-arrow {{ {chevron_up} width: 10px; height: 10px; }}
 QSpinBox::down-arrow {{ {chevron_down} width: 10px; height: 10px; }}
 
-/* ---------------- Checkboxes & radios ---------------- */
 QCheckBox, QRadioButton {{ spacing: 8px; color: {C['text_dim']}; }}
 QCheckBox::indicator {{
     width: 16px; height: 16px;
@@ -251,7 +242,6 @@ QCheckBox::indicator:indeterminate {{
     border-color: {C['accent']};
     {dash_rule}
 }}
-/* Round indicators are drawn as svg - QSS border-radius breaks with thick borders. */
 QRadioButton::indicator {{
     width: 17px; height: 17px;
     border: none;
@@ -260,7 +250,6 @@ QRadioButton::indicator {{
 }}
 QRadioButton::indicator:checked {{ {radio_on} }}
 
-/* ---------------- Lists ---------------- */
 QListWidget {{
     background: transparent;
     border: none;
@@ -275,7 +264,6 @@ QListWidget::item:selected {{ background: transparent; }}
 
 QListWidget#FolderList::item {{ padding: 0; }}
 
-/* ---------------- Cards & frames ---------------- */
 QFrame#Card {{
     background: {C['surface']};
     border: 1px solid {C['border']};
@@ -295,7 +283,6 @@ QFrame#Panel {{
 QFrame#Divider {{ background: {C['border']}; max-height: 1px; border: none; }}
 QFrame#VDivider {{ background: {C['border']}; max-width: 1px; border: none; }}
 
-/* ---------------- Badges ---------------- */
 QLabel[badge="default"] {{
     background: {C['elevated']};
     color: {C['text_dim']};
@@ -333,7 +320,6 @@ QLabel[badge="danger"] {{
     font-weight: 700;
 }}
 
-/* ---------------- Scrollbars ---------------- */
 QScrollArea {{ background: transparent; border: none; }}
 QScrollArea > QWidget > QWidget {{ background: transparent; }}
 
@@ -365,7 +351,6 @@ QScrollBar::handle:horizontal:hover {{ background: {C['text_muted']}; }}
 QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {{ width: 0; }}
 QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {{ background: none; }}
 
-/* ---------------- Progress ---------------- */
 QProgressBar {{
     background: {C['elevated']};
     border: none;
@@ -379,7 +364,6 @@ QProgressBar::chunk {{
     border-radius: 4px;
 }}
 
-/* ---------------- Tooltips & menus ---------------- */
 QToolTip {{
     background: {C['elevated']};
     color: {C['text']};
@@ -401,7 +385,6 @@ QMenu::item {{
 QMenu::item:selected {{ background: {C['accent_soft']}; color: {C['text']}; }}
 QMenu::separator {{ height: 1px; background: {C['border']}; margin: 5px 8px; }}
 
-/* ---------------- Toast ---------------- */
 QFrame#Toast {{
     background: {C['elevated']};
     border: 1px solid {C['border_strong']};

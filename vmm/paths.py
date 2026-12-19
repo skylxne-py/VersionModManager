@@ -1,5 +1,3 @@
-"""Filesystem locations used by the app."""
-
 from __future__ import annotations
 
 import os
@@ -11,7 +9,6 @@ from . import APP_SLUG
 
 
 def app_data_dir() -> Path:
-    """Per-user directory holding settings, the mod library, caches and backups."""
     if sys.platform == "win32":
         base = Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming")
     elif sys.platform == "darwin":
@@ -42,6 +39,10 @@ def icon_cache_dir() -> Path:
     return cache_dir() / "icons"
 
 
+def runtime_dir() -> Path:
+    return app_data_dir() / "runtime"
+
+
 def backups_dir() -> Path:
     return app_data_dir() / "backups"
 
@@ -56,17 +57,12 @@ def ensure_dirs() -> None:
 
 
 def resource_path(*parts: str) -> Path:
-    """Locate a bundled asset, both when running from source and when frozen.
-
-    PyInstaller unpacks bundled data into ``sys._MEIPASS`` at runtime.
-    """
     base = getattr(sys, "_MEIPASS", None)
     root = Path(base) if base else Path(__file__).resolve().parent.parent
     return root.joinpath(*parts)
 
 
 def looks_like_minecraft_dir(path: Path) -> bool:
-    """A directory is plausible if it has the bits a launcher always creates."""
     path = Path(path)
     if not path.is_dir():
         return False
@@ -74,14 +70,12 @@ def looks_like_minecraft_dir(path: Path) -> bool:
 
 
 def open_in_file_manager(path: Path) -> None:
-    """Reveal a folder in the OS file manager. Never raises."""
     path = Path(path)
     try:
         path.mkdir(parents=True, exist_ok=True)
         if sys.platform == "win32":
-            os.startfile(str(path))  # noqa: S606  - intentional shell open
+            os.startfile(str(path))  # noqa: S606
         else:
-            # Pass the path as an argv entry so spaces and quotes can't break it.
             opener = "open" if sys.platform == "darwin" else "xdg-open"
             subprocess.Popen([opener, str(path)],
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

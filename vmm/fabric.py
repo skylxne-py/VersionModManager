@@ -1,11 +1,3 @@
-"""Fabric loader installation, driven by meta.fabricmc.net.
-
-This reproduces what the official Fabric installer does for a client install:
-write ``versions/<id>/<id>.json`` (an ``inheritsFrom`` profile) and register a
-profile in ``launcher_profiles.json``. Libraries and the inherited client jar
-are fetched by the Minecraft launcher itself on first run.
-"""
-
 from __future__ import annotations
 
 import base64
@@ -34,12 +26,7 @@ def session() -> requests.Session:
     return _session
 
 
-# ---------------------------------------------------------------------------
-# Metadata
-# ---------------------------------------------------------------------------
-
 def game_versions(stable_only: bool = True) -> list[dict]:
-    """Minecraft versions Fabric supports, newest first."""
     data = session().get(f"{META}/versions/game", timeout=_TIMEOUT).json()
     if stable_only:
         data = [v for v in data if v.get("stable")]
@@ -54,7 +41,6 @@ def loader_versions(stable_only: bool = True) -> list[dict]:
 
 
 def loader_versions_for(game_version: str, stable_only: bool = True) -> list[dict]:
-    """Loaders known to work with a given Minecraft version."""
     url = f"{META}/versions/loader/{game_version}"
     data = session().get(url, timeout=_TIMEOUT).json()
     out = [entry["loader"] for entry in data if "loader" in entry]
@@ -72,15 +58,10 @@ def profile_json(game_version: str, loader_version: str) -> dict:
     return response.json()
 
 
-# ---------------------------------------------------------------------------
-# Installed versions
-# ---------------------------------------------------------------------------
-
 _VERSION_RE = re.compile(r"^fabric-loader-(?P<loader>.+?)-(?P<game>[^-]+(?:-.+)?)$")
 
 
 def installed_versions(minecraft_dir: Path) -> list[dict]:
-    """Fabric version profiles already present in .minecraft/versions."""
     versions_dir = Path(minecraft_dir) / "versions"
     if not versions_dir.is_dir():
         return []
@@ -105,10 +86,6 @@ def is_installed(minecraft_dir: Path, game_version: str, loader_version: str) ->
     return (Path(minecraft_dir) / "versions" / version_id / f"{version_id}.json").is_file()
 
 
-# ---------------------------------------------------------------------------
-# Launcher profile icon (small generated PNG, no image library needed)
-# ---------------------------------------------------------------------------
-
 def _png(width: int, height: int, rows: list[list[tuple[int, int, int]]]) -> bytes:
     raw = b"".join(b"\x00" + b"".join(bytes(px) for px in row) for row in rows)
 
@@ -123,9 +100,8 @@ def _png(width: int, height: int, rows: list[list[tuple[int, int, int]]]) -> byt
 
 
 def _profile_icon() -> str:
-    """A 64x64 Fabric-coloured tile, as a data URI the launcher accepts."""
     size = 64
-    base = (219, 208, 180)      # fabric tan
+    base = (219, 208, 180)
     dark = (170, 158, 128)
     edge = (110, 100, 80)
     rows = []
@@ -142,46 +118,52 @@ def _profile_icon() -> str:
     return "data:image/png;base64," + base64.b64encode(_png(size, size, rows)).decode("ascii")
 
 
-# ---------------------------------------------------------------------------
-# Install
-# ---------------------------------------------------------------------------
-
 def _now_iso() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
 
 
-def _write_launcher_profile(minecraft_dir: Path, version_id: str, game_version: str) -> None:
+def read_launcher_profiles(minecraft_dir: Path) -> dict:
     file = Path(minecraft_dir) / "launcher_profiles.json"
-    data: dict = {}
-    if file.is_file():
-        try:
-            data = json.loads(file.read_text(encoding="utf-8"))
-        except (OSError, ValueError) as exc:
-            raise RuntimeError(
-                f"launcher_profiles.json could not be read ({exc}). "
-                "Open the Minecraft launcher once, then try again."
-            ) from exc
+    if not file.is_file():
+        return {}
+    try:
+        data = json.loads(file.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise RuntimeError(
+            f"launcher_profiles.json could not be read ({exc}). "
+            "Open the Minecraft launcher once, then try again."
+        ) from exc
     if not isinstance(data, dict):
         raise RuntimeError("launcher_profiles.json is not in the expected format.")
+    return data
 
-    profiles = data.setdefault("profiles", {})
-    data.setdefault("version", 3)
-    data.setdefault("settings", {})
 
-    key = f"fabric-loader-{game_version}"
-    existing = profiles.get(key, {})
-    profiles[key] = {
-        "name": key,
-        "type": "custom",
-        "created": existing.get("created", _now_iso()),
-        "lastUsed": existing.get("lastUsed", _now_iso()),
-        "lastVersionId": version_id,
-        "icon": existing.get("icon") or _profile_icon(),
-    }
-
+def _save_launcher_profiles(minecraft_dir: Path, data: dict) -> None:
+    file = Path(minecraft_dir) / "launcher_profiles.json"
     tmp = file.with_suffix(".json.vmmtmp")
     tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
     tmp.replace(file)
+
+
+def write_launcher_profile(minecraft_dir: Path, key: str, values: dict) -> None:
+    data = read_launcher_profiles(minecraft_dir)
+    data.setdefault("version", 3)
+    data.setdefault("settings", {})
+    profiles = data.setdefault("profiles", {})
+    existing = profiles.get(key, {})
+    profiles[key] = {
+        "created": existing.get("created", _now_iso()),
+        "icon": existing.get("icon") or _profile_icon(),
+        "lastUsed": _now_iso(),
+        **values,
+    }
+    _save_launcher_profiles(minecraft_dir, data)
+
+
+def remove_launcher_profile(minecraft_dir: Path, key: str) -> None:
+    data = read_launcher_profiles(minecraft_dir)
+    if data.get("profiles", {}).pop(key, None) is not None:
+        _save_launcher_profiles(minecraft_dir, data)
 
 
 def install(
@@ -191,7 +173,6 @@ def install(
     create_profile: bool = True,
     progress=None,
 ) -> str:
-    """Install a Fabric loader profile. Returns the version id."""
     minecraft_dir = Path(minecraft_dir)
 
     def tick(step: int, message: str) -> None:
@@ -212,7 +193,9 @@ def install(
 
     if create_profile:
         tick(3, "Registering launcher profile...")
-        _write_launcher_profile(minecraft_dir, version_id, game_version)
+        key = f"fabric-loader-{game_version}"
+        write_launcher_profile(minecraft_dir, key, {
+            "name": key, "type": "custom", "lastVersionId": version_id})
     else:
         tick(3, "Skipped launcher profile")
 

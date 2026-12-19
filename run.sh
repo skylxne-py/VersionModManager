@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Launch Version Mod Manager on macOS or Linux.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

@@ -1,5 +1,3 @@
-"""Install page - set up a Fabric loader profile, like the official installer."""
-
 from __future__ import annotations
 
 from PyQt6.QtCore import Qt
@@ -36,7 +34,6 @@ class InstallPage(QWidget):
 
         ctx.settingsChanged.connect(self.reload_installed)
 
-    # ---- form ---------------------------------------------------------
     def _build_form(self) -> QFrame:
         card = w.card()
         layout = QVBoxLayout(card)
@@ -123,7 +120,6 @@ class InstallPage(QWidget):
         layout.addWidget(w.scroll_area(self.installed_host), 1)
         return panel
 
-    # ---- data ---------------------------------------------------------
     def on_shown(self) -> None:
         if not self.game_combo.count():
             self.reload_game_versions()
@@ -264,7 +260,6 @@ class InstallPage(QWidget):
         self.ctx.notify(f'Created mod folder "{folder.name}".', "success")
         self.ctx.navigate.emit("library")
 
-    # ---- install ------------------------------------------------------
     def install(self) -> None:
         game = self.game_combo.currentText().strip()
         loader = self.loader_combo.currentText().strip()

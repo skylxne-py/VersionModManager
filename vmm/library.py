@@ -1,5 +1,3 @@
-"""The local mod library: one folder per Minecraft/Fabric version."""
-
 from __future__ import annotations
 
 import json
@@ -40,9 +38,8 @@ class ModEntry:
 
 @dataclass
 class ApplyPlan:
-    """What an apply would do, computed before anything is touched."""
-    to_copy: list[str] = field(default_factory=list)      # added or updated
-    to_remove: list[str] = field(default_factory=list)    # deleted from mods/ (sync only)
+    to_copy: list[str] = field(default_factory=list)
+    to_remove: list[str] = field(default_factory=list)
     unchanged: list[str] = field(default_factory=list)
 
     @property
@@ -59,21 +56,17 @@ class ApplyResult:
 
 
 class ModFolder:
-    """A single version folder holding jars plus a small metadata sidecar."""
-
     def __init__(self, path: Path):
         self.path = Path(path)
         self._meta: dict | None = None
 
-    # ---- identity -----------------------------------------------------
     @property
     def name(self) -> str:
         return self.path.name
 
-    def __repr__(self) -> str:  # pragma: no cover - debugging aid
+    def __repr__(self) -> str:
         return f"<ModFolder {self.name}>"
 
-    # ---- metadata -----------------------------------------------------
     @property
     def meta(self) -> dict:
         if self._meta is None:
@@ -93,7 +86,6 @@ class ModFolder:
         return self._meta
 
     def _guess_game_version(self) -> str:
-        """Folders are usually named after the version, so use that as the default."""
         match = re.search(r"\d+\.\d+(\.\d+)?", self.name)
         return match.group(0) if match else ""
 
@@ -122,7 +114,6 @@ class ModFolder:
         self.meta["loader_version"] = value
         self.save_meta()
 
-    # ---- mods ---------------------------------------------------------
     def jar_paths(self) -> list[Path]:
         if not self.path.is_dir():
             return []
@@ -152,7 +143,6 @@ class ModFolder:
         return [p.name for p in self.jar_paths() if p.name not in disabled]
 
     def count(self) -> tuple[int, int]:
-        """(enabled, total)"""
         jars = self.jar_paths()
         disabled = set(self.meta.get("disabled", []))
         return sum(1 for p in jars if p.name not in disabled), len(jars)
@@ -180,7 +170,6 @@ class ModFolder:
         self.save_meta()
 
     def unique_path(self, filename: str) -> Path:
-        """Avoid clobbering an existing jar with a different one."""
         target = self.path / filename
         if not target.exists():
             return target
@@ -192,7 +181,6 @@ class ModFolder:
         return self.path / f"{stem}-{int(time.time())}{suffix}"
 
     def import_jar(self, src: Path) -> str:
-        """Copy an external jar into this folder; returns the stored filename."""
         src = Path(src)
         self.path.mkdir(parents=True, exist_ok=True)
         dest = self.unique_path(src.name)
@@ -204,7 +192,6 @@ class ModFolder:
         self.save_meta()
 
     def find_by_project(self, project_id: str) -> str | None:
-        """Filename already installed from this Modrinth project, if any."""
         existing = {p.name for p in self.jar_paths()}
         for filename, source in self.meta.get("sources", {}).items():
             if source.get("project_id") == project_id and filename in existing:
@@ -213,8 +200,6 @@ class ModFolder:
 
 
 class Library:
-    """Manages the collection of version folders on disk."""
-
     def __init__(self, root: Path):
         self.root = Path(root)
 
@@ -256,7 +241,10 @@ class Library:
         return ModFolder(target)
 
     def delete(self, folder: ModFolder) -> None:
-        shutil.rmtree(folder.path)
+        # rename first: it fails cleanly if the game still has files open
+        doomed = self.root / f"{folder.name}.deleting-{int(time.time())}"
+        folder.path.rename(doomed)
+        shutil.rmtree(doomed)
 
     def duplicate(self, folder: ModFolder, new_name: str) -> ModFolder:
         safe = sanitize_folder_name(new_name)
@@ -268,21 +256,16 @@ class Library:
 
 
 def _version_sort_key(name: str) -> tuple:
-    """Sort 1.21.4 above 1.9 (and non-numeric names last)."""
     numbers = [int(n) for n in re.findall(r"\d+", name)[:4]]
     return (1 if numbers else 0, numbers + [0] * (4 - len(numbers)), name.lower())
 
-
-# ---------------------------------------------------------------------------
-# Applying a folder to the real Minecraft mods directory
-# ---------------------------------------------------------------------------
 
 def _same_file(a: Path, b: Path) -> bool:
     try:
         sa, sb = a.stat(), b.stat()
     except OSError:
         return False
-    # copy2 preserves mtime, so size + mtime is a reliable "already copied" check.
+    # copy2 keeps the mtime
     return sa.st_size == sb.st_size and abs(sa.st_mtime - sb.st_mtime) < 2
 
 
@@ -310,7 +293,6 @@ def plan_apply(folder: ModFolder, mods_dir: Path, mode: str = "sync") -> ApplyPl
 
 
 def backup_mods_dir(mods_dir: Path, keep: int = 10) -> Path | None:
-    """Snapshot the current mods folder. Returns the backup path, or None if empty."""
     mods_dir = Path(mods_dir)
     if not mods_dir.is_dir():
         return None
@@ -348,7 +330,6 @@ def prune_backups(keep: int) -> None:
 
 
 def restore_backup(backup: Path, mods_dir: Path) -> int:
-    """Replace the mods folder contents with a backup. Returns jars restored."""
     backup, mods_dir = Path(backup), Path(mods_dir)
     mods_dir.mkdir(parents=True, exist_ok=True)
     for existing in mods_dir.iterdir():
@@ -370,11 +351,6 @@ def apply_folder(
     keep: int = 10,
     progress=None,
 ) -> ApplyResult:
-    """Copy the folder's enabled mods into ``mods_dir``.
-
-    In "sync" mode the mods folder ends up mirroring the version folder exactly;
-    in "merge" mode nothing is ever deleted. A backup is taken first by default.
-    """
     mods_dir = Path(mods_dir)
     plan = plan_apply(folder, mods_dir, mode)
     result = ApplyResult(unchanged=len(plan.unchanged))

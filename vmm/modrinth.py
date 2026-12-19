@@ -1,5 +1,3 @@
-"""Modrinth API v2 client - search, versions, dependency resolution, downloads."""
-
 from __future__ import annotations
 
 import hashlib
@@ -43,10 +41,6 @@ def _get(path: str, **params) -> dict | list:
     return response.json()
 
 
-# ---------------------------------------------------------------------------
-# Search
-# ---------------------------------------------------------------------------
-
 def search(
     query: str = "",
     game_version: str = "",
@@ -57,7 +51,6 @@ def search(
     offset: int = 0,
     limit: int = 20,
 ) -> dict:
-    """Returns the raw search payload: hits, offset, limit, total_hits."""
     facets: list[list[str]] = []
     if project_type:
         facets.append([f"project_type:{project_type}"])
@@ -102,19 +95,13 @@ def version(version_id: str) -> dict:
 
 
 def game_versions() -> list[dict]:
-    """Modrinth's version tags, newest first (releases flagged via `major`)."""
     return _get("/tag/game_version")
 
-
-# ---------------------------------------------------------------------------
-# Version selection & dependencies
-# ---------------------------------------------------------------------------
 
 _TYPE_RANK = {"release": 3, "beta": 2, "alpha": 1}
 
 
 def pick_best_version(versions: list[dict]) -> dict | None:
-    """Prefer the newest release; fall back to beta/alpha when that's all there is."""
     if not versions:
         return None
     return max(
@@ -140,10 +127,6 @@ def resolve_dependencies(
     skip_project_ids: set[str] | None = None,
     max_depth: int = 4,
 ) -> tuple[list[dict], list[str]]:
-    """Collect required dependency versions, depth-first.
-
-    Returns ``(versions, warnings)``. Optional/incompatible deps are ignored.
-    """
     skip = set(skip_project_ids or ())
     collected: list[dict] = []
     warnings: list[str] = []
@@ -190,12 +173,7 @@ def resolve_dependencies(
     return collected, warnings
 
 
-# ---------------------------------------------------------------------------
-# Downloads
-# ---------------------------------------------------------------------------
-
 def download_file(url: str, dest: Path, sha1: str = "", progress=None) -> Path:
-    """Stream a file to ``dest``, verifying sha1 when provided."""
     dest = Path(dest)
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_suffix(dest.suffix + ".part")
@@ -224,7 +202,6 @@ def download_file(url: str, dest: Path, sha1: str = "", progress=None) -> Path:
 
 
 def fetch_icon(url: str) -> bytes | None:
-    """Icon bytes for a project, cached on disk. Returns None on any failure."""
     if not url:
         return None
     key = hashlib.sha1(url.encode("utf-8")).hexdigest()

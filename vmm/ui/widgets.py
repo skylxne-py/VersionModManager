@@ -1,5 +1,3 @@
-"""Reusable UI building blocks."""
-
 from __future__ import annotations
 
 import hashlib
@@ -16,10 +14,6 @@ from . import icons, theme
 
 C = theme.C
 
-
-# ---------------------------------------------------------------------------
-# Small factories
-# ---------------------------------------------------------------------------
 
 def label(text: str, name: str = "", wrap: bool = False) -> QLabel:
     lbl = QLabel(text)
@@ -94,10 +88,6 @@ def check_box(text: str, checked: bool = False) -> QCheckBox:
     return box
 
 
-# ---------------------------------------------------------------------------
-# Pixmap helpers
-# ---------------------------------------------------------------------------
-
 def rounded_pixmap(data: bytes | None, size: int = 40, radius: int = 9) -> QPixmap | None:
     if not data:
         return None
@@ -130,7 +120,6 @@ _PLACEHOLDER_COLORS = [
 
 
 def letter_pixmap(text: str, size: int = 40, radius: int = 9) -> QPixmap:
-    """Deterministic coloured tile with an initial - used when no icon exists."""
     text = (text or "?").strip() or "?"
     digest = hashlib.md5(text.lower().encode("utf-8")).digest()
     base = QColor(_PLACEHOLDER_COLORS[digest[0] % len(_PLACEHOLDER_COLORS)])
@@ -143,7 +132,7 @@ def letter_pixmap(text: str, size: int = 40, radius: int = 9) -> QPixmap:
     path.addRoundedRect(0, 0, size, size, radius, radius)
     painter.fillPath(path, QBrush(base.darker(140)))
     painter.setPen(QColor(255, 255, 255, 225))
-    font = QFont()          # the app's resolved UI font, whatever this platform picked
+    font = QFont()
     font.setPixelSize(int(size * 0.46))
     font.setBold(True)
     painter.setFont(font)
@@ -153,7 +142,6 @@ def letter_pixmap(text: str, size: int = 40, radius: int = 9) -> QPixmap:
 
 
 def elide_path(path, keep: int = 3) -> str:
-    """Shorten a long path to its last few components, using the native separator."""
     text = str(path)
     parts = [p for p in text.replace("\\", "/").split("/") if p]
     if len(parts) <= keep:
@@ -168,13 +156,7 @@ def icon_label(size: int = 40) -> QLabel:
     return lbl
 
 
-# ---------------------------------------------------------------------------
-# Search input
-# ---------------------------------------------------------------------------
-
 class SearchInput(QLineEdit):
-    """Line edit with a leading magnifier and a debounced `searchChanged`."""
-
     searchChanged = pyqtSignal(str)
 
     def __init__(self, placeholder: str = "Search...", delay: int = 280, parent=None):
@@ -196,10 +178,6 @@ class SearchInput(QLineEdit):
         self._timer.stop()
         self.searchChanged.emit(self.text().strip())
 
-
-# ---------------------------------------------------------------------------
-# Empty state
-# ---------------------------------------------------------------------------
 
 class EmptyState(QWidget):
     def __init__(self, icon_name: str, title: str, message: str = "", parent=None):
@@ -232,10 +210,6 @@ class EmptyState(QWidget):
         self._layout.addWidget(widget, alignment=Qt.AlignmentFlag.AlignCenter)
 
 
-# ---------------------------------------------------------------------------
-# Toasts
-# ---------------------------------------------------------------------------
-
 class Toast(QFrame):
     def __init__(self, message: str, tone: str = "info", parent=None):
         super().__init__(parent)
@@ -263,8 +237,6 @@ class Toast(QFrame):
 
 
 class ToastHost(QWidget):
-    """Stacks transient messages in the bottom-right of its parent."""
-
     def __init__(self, parent: QWidget):
         super().__init__(parent)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
@@ -315,19 +287,13 @@ class ToastHost(QWidget):
             toast.raise_()
             y -= 8
 
-    def eventFilter(self, obj, event):  # noqa: N802 - Qt naming
+    def eventFilter(self, obj, event):  # noqa: N802
         if obj is self.parentWidget() and event.type() == event.Type.Resize:
             self._reflow()
         return False
 
 
-# ---------------------------------------------------------------------------
-# Confirmation dialog
-# ---------------------------------------------------------------------------
-
 class ConfirmDialog(QDialog):
-    """A styled yes/no dialog that can list the exact changes about to happen."""
-
     def __init__(
         self,
         title: str,

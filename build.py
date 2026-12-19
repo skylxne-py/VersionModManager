@@ -1,19 +1,3 @@
-"""Package Version Mod Manager into a standalone executable with PyInstaller.
-
-    python build.py              folder build -> dist/VersionModManager/   (fast start)
-    python build.py --onefile    single file  -> dist/VersionModManager.exe
-    python build.py --both       both of the above
-    python build.py --console    keep a console window (handy with --selftest)
-    python build.py --no-zip     skip building the distributable archive
-
-The folder build is the default because it starts in a fraction of the time: a
-one-file executable has to unpack its whole Qt runtime to a temp directory on
-every launch, while the folder build loads those files in place.
-
-Neither build needs Python or Qt on the target machine. PyInstaller does not
-cross-compile, so build on the platform you are targeting.
-"""
-
 from __future__ import annotations
 
 import os
@@ -31,8 +15,6 @@ from vmm import APP_VERSION  # noqa: E402
 
 NAME = "VersionModManager"
 
-# Qt ships far more than this app touches. Dropping the unused modules keeps the
-# build to a sane size; every module listed here is verified unused.
 EXCLUDE_QT = [
     "PyQt6.QtQml", "PyQt6.QtQuick", "PyQt6.QtQuick3D", "PyQt6.QtQuickWidgets",
     "PyQt6.QtMultimedia", "PyQt6.QtMultimediaWidgets", "PyQt6.QtSpatialAudio",
@@ -83,7 +65,6 @@ def pyinstaller_command(onefile: bool, console: bool) -> list[str]:
         "--onefile" if onefile else "--onedir",
         "--console" if console else "--windowed",
         "--icon", str(icon),
-        # PyInstaller wants "source<os.pathsep>destination".
         "--add-data", f"{ROOT / 'assets'}{os.pathsep}assets",
         "--specpath", str(ROOT / "build"),
     ]
@@ -94,7 +75,6 @@ def pyinstaller_command(onefile: bool, console: bool) -> list[str]:
 
 
 def make_zip(source: Path, archive: Path) -> None:
-    """Zip the folder build so it can be shipped as one download."""
     archive.parent.mkdir(parents=True, exist_ok=True)
     archive.unlink(missing_ok=True)
     with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
@@ -111,7 +91,6 @@ def main() -> int:
 
     ensure_pyinstaller()
 
-    # Regenerate the icon so it always matches the current theme colours.
     run([sys.executable, str(ROOT / "tools" / "make_icon.py")])
 
     for stale in (ROOT / "build", ROOT / "dist"):

@@ -1,5 +1,3 @@
-"""Line icons rendered from inline SVG - no image assets on disk."""
-
 from __future__ import annotations
 
 from functools import lru_cache
@@ -36,6 +34,8 @@ _BODIES: dict[str, str] = {
         '1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 '
         '0 1 2 2v2"/>'
     ),
+    "play": '<path d="m6 3 14 9-14 9Z"/>',
+    "stop": '<rect width="14" height="14" x="5" y="5" rx="2"/>',
     "plus": '<path d="M5 12h14"/><path d="M12 5v14"/>',
     "trash": (
         '<path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/>'
@@ -86,7 +86,6 @@ def svg_markup(name: str, color: str, stroke: float = 2.0) -> str:
 def pixmap(name: str, color: str = "", size: int = 20, stroke: float = 2.0) -> QPixmap:
     color = color or theme.C["text_dim"]
     renderer = QSvgRenderer(QByteArray(svg_markup(name, color, stroke).encode("utf-8")))
-    # Render at 2x so the icon stays crisp on high-DPI displays.
     scale = 2
     pm = QPixmap(size * scale, size * scale)
     pm.fill(Qt.GlobalColor.transparent)
@@ -108,12 +107,6 @@ def _svg(body: str) -> str:
 
 
 def write_qss_assets(directory) -> dict[str, str]:
-    """Write the small indicator graphics the stylesheet references.
-
-    Qt's "draw a triangle out of CSS borders" trick renders as a square block on
-    Windows, and thick-bordered round indicators lose their radius - so combo
-    arrows, radio buttons and spin arrows are real SVGs instead.
-    """
     from pathlib import Path
 
     surface = theme.C["surface"]
@@ -142,6 +135,5 @@ def write_qss_assets(directory) -> dict[str, str]:
             target.write_text(markup, encoding="utf-8")
         except OSError:
             continue
-        # Qt stylesheets want forward slashes, even on Windows.
         out[name] = str(target).replace("\\", "/")
     return out

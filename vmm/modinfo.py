@@ -1,5 +1,3 @@
-"""Read mod metadata straight out of a .jar (fabric.mod.json / quilt.mod.json)."""
-
 from __future__ import annotations
 
 import json
@@ -45,7 +43,6 @@ def _as_authors(raw) -> list[str]:
 
 
 def _icon_path(raw) -> str | None:
-    """`icon` is either a path or a {size: path} map; take the largest."""
     if isinstance(raw, str):
         return raw
     if isinstance(raw, dict) and raw:
@@ -65,7 +62,7 @@ def _load_manifest(zf: zipfile.ZipFile) -> dict | None:
         except KeyError:
             continue
         try:
-            # strict=False tolerates the raw control characters some mods ship.
+            # some mods ship raw control characters
             data = json.loads(raw.decode("utf-8", "replace"), strict=False)
         except ValueError:
             continue
@@ -86,7 +83,6 @@ def _load_manifest(zf: zipfile.ZipFile) -> dict | None:
 
 
 def read_mod_info(path: Path) -> ModInfo:
-    """Best-effort metadata for a jar. Never raises - unreadable jars come back invalid."""
     path = Path(path)
     info = ModInfo(path=path)
     try:

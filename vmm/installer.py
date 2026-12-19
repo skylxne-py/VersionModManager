@@ -1,5 +1,3 @@
-"""Installing Modrinth mods into a local version folder."""
-
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -28,7 +26,6 @@ def install_version(
     with_dependencies: bool = True,
     progress=None,
 ) -> InstallReport:
-    """Download a Modrinth version (and its required deps) into ``folder``."""
     report = InstallReport()
 
     targets = [version_data]
@@ -60,7 +57,6 @@ def install_version(
         project_id = target.get("project_id", "")
         previous = folder.find_by_project(project_id) if project_id else None
 
-        # Same file already present from the same project - nothing to do.
         if previous == filename and (folder.path / filename).is_file():
             report.skipped.append(filename)
             continue
@@ -73,7 +69,7 @@ def install_version(
             modrinth.download_file(
                 file_info["url"], dest, file_info.get("hashes", {}).get("sha1", "")
             )
-        except Exception as exc:  # noqa: BLE001 - reported to the user
+        except Exception as exc:  # noqa: BLE001
             report.warnings.append(f"{name}: {exc}")
             continue
 
@@ -96,10 +92,6 @@ def install_version(
 
 
 def check_updates(folder: ModFolder, game_version: str, loader: str = "fabric") -> list[dict]:
-    """Modrinth-sourced mods in the folder that have a newer compatible build.
-
-    Each item: {filename, title, current, latest, version_data}
-    """
     updates: list[dict] = []
     present = {p.name for p in folder.jar_paths()}
     for filename, source in folder.meta.get("sources", {}).items():
@@ -110,7 +102,7 @@ def check_updates(folder: ModFolder, game_version: str, loader: str = "fabric") 
             continue
         try:
             candidates = modrinth.project_versions(project_id, game_version, loader)
-        except Exception:  # noqa: BLE001 - a single failure shouldn't stop the scan
+        except Exception:  # noqa: BLE001
             continue
         best = modrinth.pick_best_version(candidates)
         if not best or best.get("id") == source.get("version_id"):

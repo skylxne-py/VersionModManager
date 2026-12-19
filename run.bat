@@ -1,5 +1,4 @@
 @echo off
-REM Launch Version Mod Manager using the project's virtual environment.
 setlocal
 set "ROOT=%~dp0"
 set "PY=%ROOT%.venv\Scripts\python.exe"
@@ -12,8 +11,6 @@ if not exist "%PY%" (
     "%PY%" -m pip install -r "%ROOT%requirements.txt" || goto :error
 )
 
-REM No arguments: launch detached with no console window.
-REM With arguments (e.g. --selftest): run in this console so output is visible.
 if "%~1"=="" (
     start "" "%PYW%" "%ROOT%main.py"
 ) else (

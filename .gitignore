@@ -1,14 +1,11 @@
-# Local environment and build output
 .venv/
 build/
 dist/
 *.spec
 
-# Python
 __pycache__/
 *.py[cod]
 
-# Editors / OS
 .vscode/
 .idea/
 .DS_Store

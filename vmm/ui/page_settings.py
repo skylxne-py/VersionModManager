@@ -1,14 +1,12 @@
-"""Settings page - paths, apply behaviour and backups."""
-
 from __future__ import annotations
 
 import webbrowser
 from pathlib import Path
 
-from PyQt6.QtWidgets import (QButtonGroup, QDialog, QFileDialog, QFrame, QHBoxLayout,
-                             QLineEdit, QRadioButton, QSpinBox, QVBoxLayout, QWidget)
+from PyQt6.QtWidgets import (QButtonGroup, QComboBox, QDialog, QFileDialog, QFrame,
+                             QHBoxLayout, QLineEdit, QRadioButton, QSpinBox, QVBoxLayout, QWidget)
 
-from .. import APP_VERSION, library as lib, paths
+from .. import APP_VERSION, accounts, library as lib, paths
 from . import theme, widgets as w
 from .context import AppContext
 
@@ -78,6 +76,7 @@ class SettingsPage(QWidget):
         layout.addLayout(heading)
 
         layout.addWidget(self._build_paths())
+        layout.addWidget(self._build_play())
         layout.addWidget(self._build_apply())
         layout.addWidget(self._build_backups())
         layout.addWidget(self._build_about())
@@ -87,7 +86,6 @@ class SettingsPage(QWidget):
         root.setContentsMargins(0, 0, 0, 0)
         root.addWidget(w.scroll_area(host))
 
-    # ---- paths --------------------------------------------------------
     def _build_paths(self) -> QFrame:
         card, layout = section("Folders")
 
@@ -114,6 +112,7 @@ class SettingsPage(QWidget):
         self.ctx.settings.minecraft_dir = value
         self.ctx.save_settings()
         self._refresh_minecraft_status()
+        self._refresh_accounts()
         self.ctx.notify("Minecraft folder updated.", "success")
 
     def _set_library(self, value: str) -> None:
@@ -143,7 +142,61 @@ class SettingsPage(QWidget):
                 "a Minecraft directory.")
             self.minecraft_status.setStyleSheet(f"color: {C['danger']}; font-size: 12px;")
 
-    # ---- apply --------------------------------------------------------
+    def _build_play(self) -> QFrame:
+        card, layout = section(
+            "Playing", "Accounts come from the official Minecraft Launcher.")
+
+        layout.addWidget(w.label("ACCOUNT", "SectionTitle"))
+        self.account_combo = QComboBox()
+        self.account_combo.activated.connect(self._set_account)
+        layout.addWidget(self.account_combo)
+        self.account_status = w.label("", "Muted", wrap=True)
+        layout.addWidget(self.account_status)
+
+        layout.addWidget(w.label("WHAT PLAY DOES", "SectionTitle"))
+        self.play_group = QButtonGroup(self)
+        self.launcher_radio = QRadioButton(
+            "Open the Minecraft Launcher with this instance - works on servers")
+        self.offline_radio = QRadioButton("Start the game right away, offline - single-player only")
+        offline = self.ctx.settings.play_mode == "offline"
+        self.offline_radio.setChecked(offline)
+        self.launcher_radio.setChecked(not offline)
+        for radio in (self.launcher_radio, self.offline_radio):
+            self.play_group.addButton(radio)
+            layout.addWidget(radio)
+        self.offline_radio.toggled.connect(self._set_play_mode)
+
+        self._refresh_accounts()
+        return card
+
+    def _refresh_accounts(self) -> None:
+        found = accounts.load_accounts(self.ctx.settings.minecraft_path)
+        current = accounts.pick(found, self.ctx.settings.account)
+        self.account_combo.clear()
+        for account in found:
+            self.account_combo.addItem(account.name, account.uuid)
+        self.account_combo.setEnabled(bool(found))
+        if current is None:
+            self.account_status.setText(
+                "No account that owns Minecraft was found. Sign in to the official launcher once.")
+            return
+        self.account_combo.setCurrentIndex(self.account_combo.findData(current.uuid))
+        self.account_status.setText(
+            "Signed in - Play starts the game directly, servers included."
+            if current.online else
+            "The launcher no longer shares its sign-in with other apps, so servers and Realms "
+            "need the game to be started through it. The account chosen here is used for "
+            "offline play.")
+
+    def _set_account(self, _index: int) -> None:
+        self.ctx.settings.account = self.account_combo.currentData() or ""
+        self.ctx.settings.save()
+        self._refresh_accounts()
+
+    def _set_play_mode(self, offline: bool) -> None:
+        self.ctx.settings.play_mode = "offline" if offline else "launcher"
+        self.ctx.settings.save()
+
     def _build_apply(self) -> QFrame:
         card, layout = section(
             "Applying mods",
@@ -203,7 +256,6 @@ class SettingsPage(QWidget):
         self.ctx.settings.confirm_apply = checked
         self.ctx.settings.save()
 
-    # ---- backups ------------------------------------------------------
     def _build_backups(self) -> QFrame:
         card, layout = section(
             "Backups",
@@ -278,7 +330,6 @@ class SettingsPage(QWidget):
         self._refresh_minecraft_status()
         self.ctx.notify(f"Restored {restored} mod{'' if restored == 1 else 's'}.", "success")
 
-    # ---- about --------------------------------------------------------
     def _build_about(self) -> QFrame:
         card, layout = section("About")
         layout.addWidget(w.label(f"Version Mod Manager {APP_VERSION}", "Dim"))
@@ -301,9 +352,9 @@ class SettingsPage(QWidget):
         layout.addLayout(row)
         return card
 
-    # ---- lifecycle ----------------------------------------------------
     def on_shown(self) -> None:
         self.minecraft_row.set_value(self.ctx.settings.minecraft_dir)
         self.library_row.set_value(self.ctx.settings.library_dir)
         self._refresh_minecraft_status()
+        self._refresh_accounts()
         self.reload_backups()
